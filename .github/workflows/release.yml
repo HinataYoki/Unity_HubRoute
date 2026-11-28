@@ -12,21 +12,28 @@ jobs:
   publish:
     name: Publish ${{ matrix.rid }}
     runs-on: ${{ matrix.os }}
+    env:
+      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             rid: win-x64
-          - os: windows-latest
+          - os: windows-11-arm
             rid: win-arm64
-          - os: macos-latest
+          - os: macos-15-intel
             rid: osx-x64
           - os: macos-latest
             rid: osx-arm64
           - os: ubuntu-latest
             rid: linux-x64
-          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             rid: linux-arm64
 
     steps:
@@ -38,35 +45,157 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish self-contained application
+      - name: Prepare Linux native toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld zlib1g-dev libfontconfig1-dev libx11-dev libxext-dev libxcb1-dev libwayland-dev libffi-dev
+
+      - name: Prepare Windows LLVM toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $llvmRoot = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $llvmRoot 'llvm-ar.exe'))) {
+            if (Get-Command choco -ErrorAction SilentlyContinue) {
+              choco install llvm --yes --no-progress
+            } else {
+              winget install --id LLVM.LLVM --exact --silent --accept-package-agreements --accept-source-agreements
+            }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $llvmRoot 'llvm-ar.exe'))) {
+            throw "LLVM tools were not installed in $llvmRoot"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $llvmRoot
+          & (Join-Path $llvmRoot 'llvm-ar.exe') --version
+          & (Join-Path $llvmRoot 'lld-link.exe') --version
+
+      - name: Publish NativeAOT application
         run: >
           dotnet publish src/HubRoute/HubRoute.csproj
           -c Release
           -r ${{ matrix.rid }}
           --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
+          --warnaserror
+          -p:PublishAot=true
+          -p:PublishTrimmed=true
+          -p:TrimMode=full
+          -p:TrimmerSingleWarn=false
+          -p:EnableAotAnalyzer=true
+          -p:EnableTrimAnalyzer=true
+          -p:TreatWarningsAsErrors=true
           -p:DebugType=None
           -p:DebugSymbols=false
           -o artifacts/HubRoute-${{ matrix.rid }}
 
-      - name: Remove debug symbols
+      - name: Verify single-file NativeAOT output
         shell: pwsh
-        run: >
-          Get-ChildItem -Path "artifacts/HubRoute-${{ matrix.rid }}"
-          -Recurse -File -Include *.pdb,*.dbg
-          | Remove-Item -Force
+        run: |
+          $executable = if ($env:RUNNER_OS -eq 'Windows') { 'HubRoute.exe' } else { 'HubRoute' }
+          $output = "artifacts/HubRoute-${{ matrix.rid }}"
+          $entries = @(Get-ChildItem -LiteralPath $output -Force)
+          if ($entries.Count -ne 1 -or $entries[0].Name -ne $executable -or $entries[0].PSIsContainer) {
+            $names = ($entries | ForEach-Object Name) -join ', '
+            throw "Expected exactly one NativeAOT executable ($executable), found: $names"
+          }
 
-      - name: Create archive
+      - name: Validate Apple release credentials
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          values=(
+            "$MACOS_CERTIFICATE_P12"
+            "$MACOS_CERTIFICATE_PASSWORD"
+            "$MACOS_SIGNING_IDENTITY"
+            "$APPLE_API_KEY_P8_BASE64"
+            "$APPLE_API_KEY_ID"
+            "$APPLE_API_ISSUER_ID"
+          )
+          configured=0
+          for value in "${values[@]}"; do
+            if [[ -n "$value" ]]; then
+              configured=$((configured + 1))
+            fi
+          done
+          if [[ "$configured" -ne 0 && "$configured" -ne "${#values[@]}" ]]; then
+            echo "Configure all six macOS signing and notarization secrets, or none of them." >&2
+            exit 1
+          fi
+          if [[ "$configured" -eq 0 ]]; then
+            echo "No Apple signing secrets configured; the macOS artifact will be unsigned." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Developer ID signing and Apple notarization are enabled." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Import Developer ID certificate
+        if: runner.os == 'macOS' && env.MACOS_CERTIFICATE_P12 != ''
+        shell: bash
+        run: bash .github/scripts/import-macos-certificate.sh
+
+      - name: Stage Windows executable
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path "artifacts/HubRoute-${{ matrix.rid }}/*" -DestinationPath "HubRoute-${{ matrix.rid }}.zip"
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/release | Out-Null
+          Copy-Item -LiteralPath "artifacts/HubRoute-${{ matrix.rid }}/HubRoute.exe" `
+            -Destination "artifacts/release/HubRoute-${{ matrix.rid }}.exe"
 
-      - name: Upload archive
+      - name: Package Linux executable
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p artifacts/release
+          tar -C "artifacts/HubRoute-${{ matrix.rid }}" -czf "artifacts/release/HubRoute-${{ matrix.rid }}.tar.gz" HubRoute
+
+      - name: Package and sign macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version="$(dotnet msbuild src/HubRoute/HubRoute.csproj -nologo -getProperty:Version)"
+          mkdir -p artifacts/release
+          BUILD_NUMBER="$GITHUB_RUN_NUMBER" bash eng/macos/package.sh \
+            "artifacts/HubRoute-${{ matrix.rid }}" \
+            artifacts/release \
+            "${{ matrix.rid }}" \
+            "$version"
+
+      - name: Smoke test macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app_path=""
+          for candidate in artifacts/release/*.app; do
+            if [[ -d "$candidate" ]]; then
+              app_path="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$app_path" ]]; then
+            echo "Packaged app bundle was not found." >&2
+            exit 1
+          fi
+          log_path="$RUNNER_TEMP/hubroute-macos-smoke.log"
+          "$app_path/Contents/MacOS/HubRoute" >"$log_path" 2>&1 &
+          app_pid=$!
+          sleep 10
+          if ! kill -0 "$app_pid" 2>/dev/null; then
+            echo "macOS app exited during startup." >&2
+            cat "$log_path" >&2
+            exit 1
+          fi
+          kill "$app_pid" 2>/dev/null || true
+          wait "$app_pid" 2>/dev/null || true
+
+      - name: Remove temporary signing keychain
+        if: always() && runner.os == 'macOS' && env.MACOS_SIGNING_KEYCHAIN != ''
+        shell: bash
+        run: security delete-keychain "$MACOS_SIGNING_KEYCHAIN"
+
+      - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
           name: HubRoute-${{ matrix.rid }}
-          path: HubRoute-${{ matrix.rid }}.zip
+          path: artifacts/release/*
           if-no-files-found: error
 
   release:
@@ -88,9 +217,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          release_title="HubRoute $GITHUB_REF_NAME - Unity Hub 国际版下载与启动工具"
+          release_title="HubRoute $GITHUB_REF_NAME - Unity Hub 4.x 下载与代理启动工具"
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            gh release create "$GITHUB_REF_NAME" artifacts/*.zip --title "$release_title" --generate-notes --prerelease --verify-tag
+            gh release create "$GITHUB_REF_NAME" artifacts/* --title "$release_title" --generate-notes --prerelease --verify-tag
           else
-            gh release create "$GITHUB_REF_NAME" artifacts/*.zip --title "$release_title" --generate-notes --latest --verify-tag
+            gh release create "$GITHUB_REF_NAME" artifacts/* --title "$release_title" --generate-notes --latest --verify-tag
           fi

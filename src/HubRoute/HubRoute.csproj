@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>HubRoute</AssemblyName>
     <RootNamespace>HubRoute</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Product>HubRoute</Product>
     <Authors>HinataYoki</Authors>
     <Description>Unity Hub proxy launcher and official download link opener.</Description>
@@ -18,21 +18,57 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <UseOptimizedPublish>false</UseOptimizedPublish>
+    <PublishAot>true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.0" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.0" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.0" />
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Lucide.Avalonia" Version="0.2.13" />
+    <PackageReference Include="StaticLink.Avalonia" Version="3.119.4.1" />
+    <PackageReference Include="StaticLink.Avalonia.Native" Version="12.1.6.1" />
+    <PackageReference Include="TKCode.Arc" Version="1.3.1" />
+    <PackageReference Include="TKCode.Arc.Fonts" Version="1.3.1" />
+    <PackageReference Include="TKCode.Arc.Icons.Lucide" Version="1.3.1" />
   </ItemGroup>
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
+
+  <ItemGroup>
+    <LucideIcon Include="Check;CircleAlert;CircleGauge;Copy;ExternalLink;FileCode;FolderOpen;LoaderCircle;Network;Play;RefreshCw;Route;ShieldCheck;SquareActivity;SquareTerminal;SunMoon;Unplug" />
+  </ItemGroup>
+
+  <Target Name="RemovePublishedDebugSymbols"
+          AfterTargets="Publish"
+          Condition="'$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <_PublishedDebugSymbol Include="$(PublishDir)**/*.pdb" />
+      <_PublishedDebugSymbol Include="$(PublishDir)**/*.dbg" />
+      <_PublishedDebugDirectory Include="$(PublishDir)**/*.dSYM" />
+    </ItemGroup>
+    <Delete Files="@(_PublishedDebugSymbol)" />
+    <RemoveDir Directories="@(_PublishedDebugDirectory)" />
+  </Target>
 </Project>

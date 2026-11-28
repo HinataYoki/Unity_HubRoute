@@ -7,6 +7,7 @@ namespace HubRoute.Services;
 public static class UnityHubInstallerCatalog
 {
     private const string InstallerBaseUrl = "https://public-cdn.cloud.unity3d.com/hub/prod/";
+    private const string WindowsHubVersion = "4.0.2";
 
     /// <summary>Returns the official installer link for the current desktop platform.</summary>
     public static UnityHubInstallerInfo? GetCurrentPlatform()
@@ -37,7 +38,11 @@ public static class UnityHubInstallerCatalog
 
         if (platform == OSPlatform.Windows)
         {
-            return CreateInstaller($"UnityHubSetup-{architectureLabel}.exe", "Windows");
+            // Pin the versioned Hub 4.x MSIX so the browser never falls back to
+            // the legacy 3.x NSIS installer.
+            return CreateInstaller(
+                $"{WindowsHubVersion}/UnityHubSetup-{WindowsHubVersion}-{architectureLabel}.msix",
+                "Windows（MSIX）");
         }
 
         return platform == OSPlatform.OSX

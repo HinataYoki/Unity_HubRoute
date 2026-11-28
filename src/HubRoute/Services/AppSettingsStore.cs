@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Avalonia.Styling;
 using HubRoute.Models;
 
@@ -12,11 +13,6 @@ public sealed class AppSettingsStore
 {
     private const string DirectoryName = "HubRoute";
     private const string FileName = "settings.json";
-
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        WriteIndented = true
-    };
 
     private readonly string _settingsPath;
 
@@ -58,7 +54,8 @@ public sealed class AppSettingsStore
             }
 
             var json = File.ReadAllText(_settingsPath);
-            return JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions) ?? new AppSettings();
+            return JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings)
+                   ?? new AppSettings();
         }
         catch (Exception exception) when (exception is IOException
                                           or UnauthorizedAccessException
@@ -81,7 +78,9 @@ public sealed class AppSettingsStore
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_settingsPath, JsonSerializer.Serialize(settings, SerializerOptions));
+            File.WriteAllText(
+                _settingsPath,
+                JsonSerializer.Serialize(settings, AppSettingsJsonContext.Default.AppSettings));
             return true;
         }
         catch (Exception exception) when (exception is IOException
@@ -110,4 +109,11 @@ public sealed class AppSettingsStore
     {
         return variant == ThemeVariant.Dark ? nameof(ThemeVariant.Dark) : nameof(ThemeVariant.Light);
     }
+}
+
+/// <summary>Source-generated JSON metadata keeps settings load and save compatible with NativeAOT.</summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(AppSettings))]
+internal sealed partial class AppSettingsJsonContext : JsonSerializerContext
+{
 }

@@ -1,150 +1,138 @@
-# HubRoute - Unity Hub 国际版下载与启动工具
+# HubRoute
 
-HubRoute 是一款轻量、开源、跨平台的 Unity Hub 工具，可在默认浏览器中打开对应平台的国际版 Unity Hub 官方下载地址，并通过已有本地 HTTP 代理启动 Hub。由 Hub 打开的 Unity Editor、Unity Package Manager 和 Git HTTPS 通常也会继承相同代理，改善 Unity 国际服务连接与编辑器下载体验。
+**用已有代理启动 Unity Hub，把时间留给项目本身。**
 
-[下载最新稳定版](https://github.com/HinataYoki/Unity_HubRoute/releases/latest) | [查看平台支持](#平台支持) | [使用说明](#使用方式)
+HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它可以自动发现系统代理或本机常见的 HTTP 代理，也支持手动填写地址，并将网络设置仅应用到 Unity Hub 及其子进程，而不是修改系统全局代理。
 
-> 当前稳定版：0.2.0。HubRoute 不是代理软件，不提供代理节点或网络隧道；使用代理模式前需要已有可用的本地或企业 HTTP 代理。
+从 HubRoute 启动 Unity Hub 后，再打开 Unity Editor、Unity Package Manager 或通过 HTTPS 拉取 Git 依赖，通常都会沿用同一条网络链路。HubRoute 同时提供 Unity 官方 Hub 4.x MSIX 下载入口，不再指向旧版 3.x 安装程序。
+
+[**下载最新版**](https://github.com/HinataYoki/Unity_HubRoute/releases/latest) · [快速开始](#快速开始) · [常见问题](#常见问题)
+
+> **当前版本 0.2.1**
+>
+> HubRoute 不提供代理节点或网络隧道，使用前请先准备可用的本地或企业 HTTP 代理。
 
 ![HubRoute 主窗口](docs/screenshots/main-window.png)
 
-## Unity Hub 国际版下载与使用
+## 主要功能
 
-HubRoute 可以自动选择与操作系统及 CPU 架构匹配的官方国际版 Unity Hub 下载地址，并在默认浏览器中打开。安装并通过 HubRoute 启动 Unity Hub 后，可以访问 Unity 国际服务并下载 Unity Editor。下图为 Unity Hub 正在下载 Unity 6.5 编辑器：
+- **自动发现代理**：读取系统代理，并探测常见的本地 HTTP 代理端口。
+- **三种连接方式**：自动代理、手动代理和直连，随时切换。
+- **只影响 Unity**：代理设置仅作用于 Unity Hub 及其子进程，不改系统全局代理。
+- **一条链路直达编辑器**：通过 Hub 打开的 Unity Editor、Package Manager 和 Git HTTPS 请求通常也会继承代理。
+- **兼容新旧 Hub**：支持 Unity Hub 3.x 常规安装和 4.x MSIX 应用包，也可手动选择程序。
+- **官方下载入口**：Windows 直达 Unity 官方 Hub 4.x MSIX，macOS 打开官方 DMG 下载页。
+- **路径清楚可见**：自动定位 Hub 安装位置，长路径支持悬停查看和一键复制。
+- **轻量便携**：Windows 版为单个 EXE，无需安装 .NET Runtime。
+- **清爽深色模式**：内置浅色与深色主题，并记住你的选择。
+
+## 快速开始
+
+1. **启动代理。** 打开 Clash、Mihomo、V2Ray 等本地代理软件，或确认企业 HTTP 代理可用。
+2. **打开 HubRoute。** 等待系统代理和 Unity Hub 环境检测完成。
+3. **选择连接方式。** 通常选择“自动检测”；需要指定地址时选择“手动代理”；不需要代理时选择“直连”。
+4. **准备 Unity Hub。** 已安装时确认程序路径；未安装时点击“浏览器下载”获取官方 Hub 4.x MSIX。
+5. **启动 Unity Hub。** 点击“启动 Unity Hub”，随后可在 Hub 中登录并下载 Unity Editor。
 
 ![通过 Unity Hub 下载 Unity 编辑器](docs/screenshots/unity-hub-editor-download.png)
 
-HubRoute 注入的 HTTP_PROXY / HTTPS_PROXY / UNITY_PROXYSERVER 会沿操作系统的子进程环境继承：
+> **首次启动小提示**
+>
+> 为确保代理设置生效，HubRoute 会先关闭正在运行的 Unity Hub，再启动一个新的 Hub 进程；Unity Editor 不会被关闭。如果检测到 Editor 正在运行，HubRoute 会先询问是否继续。
+
+## 支持平台
+
+| 平台 | 启动 Unity Hub | 官方下载入口 | 支持状态 |
+|---|---:|---:|---|
+| Windows 10 21H1+ / Windows 11，x64 或 ARM64 | 支持 | Hub 4.x MSIX | 推荐 |
+| macOS 13+，Intel 或 Apple Silicon | 支持 | 官方 DMG | 实验支持 |
+| Linux x64 或 ARM64 | 支持 | 官方软件源说明 | 实验支持 |
+
+Windows 版已针对主流使用场景完成实机验证；macOS 和 Linux 版仍会继续完善，欢迎反馈使用中遇到的问题。
+
+## Windows 使用说明
+
+### 下载与运行
+
+从 [Releases](https://github.com/HinataYoki/Unity_HubRoute/releases/latest) 下载与系统架构匹配的 Windows 版本：
+
+- `HubRoute-win-x64.exe`：适用于绝大多数 64 位 Windows 电脑。
+- `HubRoute-win-arm64.exe`：适用于 Windows on Arm 设备。
+
+每个版本都只有一个 EXE，下载后放到任意目录即可运行，不需要安装器，也不需要预装 .NET。
+
+### Unity Hub 4.x 安装
+
+HubRoute 当前打开 Unity 官方 **4.0.2** MSIX。安装后，后续版本由 Windows App Installer 托管更新。
+
+Unity Hub 4.x 使用 MSIX 安装包，系统需要具备 Microsoft Store 的“应用安装程序 / App Installer”。大多数 Windows 10 21H1 及以上系统已经内置；如缺失，可先从 Microsoft Store 安装 App Installer，再重新点击 HubRoute 中的“浏览器下载”。
+
+### 系统提示与运行库
+
+- Windows SmartScreen 可能显示“未知发布者”。请只从本仓库 Releases 下载，并核对文件来源。
+- 少数精简系统可能提示缺少 `VCRUNTIME140.dll`。安装 Microsoft Visual C++ 2015–2022 Redistributable 后即可运行。
+
+## 代理是如何生效的
+
+Unity 下载编辑器和包时会经过多层进程。HubRoute 会把选定的代理设置传递给 Unity Hub，之后的子进程通常会继续继承：
 
 ~~~text
-HubRoute -> Unity Hub -> Unity Editor -> Unity Package Manager -> Git (HTTPS)
+HubRoute → Unity Hub → Unity Editor → Unity Package Manager → Git (HTTPS)
 ~~~
 
-因此，从 HubRoute 启动的 Unity Hub 再打开 Unity Editor 时，Editor、Unity Package Manager 及其调用的 Git 进程通常也会使用相同代理，可改善通过 HTTPS 下载包和拉取 Git 依赖的连通性。该作用域不包含已经运行的 Hub/Editor、通过 VCC 或快捷方式直接打开的 Editor，也不适用于 SSH Git 地址；实际效果仍取决于 Unity 版本、代理规则和网络环境。
+- **自动检测**会优先使用系统代理；系统没有显式代理时，会尝试常见本地 HTTP 代理端口。
+- **手动代理**适合自定义端口、局域网代理或需要认证的企业代理。
+- **直连**不会使用代理，并会清除从父进程继承的相关代理设置。
+- 已经运行的 Unity Editor 不会继承新的代理。请保存并关闭项目，再从重新启动后的 Hub 打开 Editor。
 
-## 功能
+## 常见问题
 
-- 自动读取 Windows、macOS 和 Linux 的显式系统代理。
-- 探测常见本地 HTTP 代理端口，也支持手动填写代理地址。
-- 仅向 Unity Hub 子进程注入 HTTP_PROXY / HTTPS_PROXY / UNITY_PROXYSERVER，并清除继承的 UNITY_NOPROXY，不修改系统全局设置。
-- 启动前自动关闭已经运行的 Unity Hub，再以所选代理环境启动新实例。
-- 自动定位 Unity Hub 3.x 的常规安装和 4.x 的 MSIX 应用包，并支持手动选择程序。
-- 根据当前操作系统和 CPU 架构，在默认浏览器中打开对应的 Windows 或 macOS 国际版 Unity Hub 官方下载地址。
-- 提供自动代理、手动代理和直连三种模式。
+### HubRoute 是代理软件吗？
 
-## 重要前提
+不是。HubRoute 不提供代理节点、订阅或网络隧道，只负责把已有代理应用到 Unity Hub 及其后续子进程。你仍然需要 Clash、Mihomo、V2Ray 或可用的企业代理。
 
-HubRoute **不是代理软件，也不提供代理节点或网络隧道**。使用自动或手动代理模式前，必须先启动 Clash、Mihomo、V2Ray 等本地代理，或确保企业代理已经可用。
+### 为什么启动 HubRoute 时会关闭 Unity Hub？
 
-HubRoute 的端口测试只确认代理端口可连接，不代表 Unity 的登录、许可证和下载接口一定可用。最终连通性仍取决于代理规则、节点和网络环境。
+为了让新启动的 Unity Hub 获得当前选择的代理设置，HubRoute 会关闭旧的 Hub 进程。Unity Editor 不受影响；如果检测到 Editor 正在运行，HubRoute 会先提醒你。
 
-为确保代理变量能够注入，点击“启动 Unity Hub”时会自动关闭已运行的 Unity Hub（3.x 的 Helper 子进程与 4.x 的 WebView2 子进程一并结束），但不会关闭 Unity Editor。检测到 Editor 正在运行时，HubRoute 会先提醒现有 Editor 无法继承新代理，并由用户选择取消或继续。已经打开的 Editor 需要保存并关闭，再从重新启动后的 Hub 打开才能继承代理。
+### 为什么 Editor 没有走代理？
 
-## Unity Hub 3.x 与 4.x
+请确认 Editor 是在 HubRoute 启动 Unity Hub 之后，再由该 Hub 打开的。直接通过快捷方式、Unity Version Control 或之前已经运行的 Hub 打开的 Editor 不会自动继承设置。
 
-Unity Hub 4.0 起改为原生应用并以 MSIX 应用包分发，安装时会替换 3.x，因此两者的可执行文件位置和代理读取方式都不同。HubRoute 同时兼容两种安装：
+### 端口测试正常，为什么仍无法登录或下载？
 
-| | Unity Hub 3.x | Unity Hub 4.x |
-|---|---|---|
-| 安装形态 | NSIS 安装程序 | MSIX 应用包 |
-| 可执行文件 | `%ProgramFiles%\Unity Hub\Unity Hub.exe` | `C:\Program Files\WindowsApps\<包全名>\app\Unity Hub.exe` |
-| 定位方式 | 常见路径、Windows 卸载记录 | 应用包注册表（Repository\Packages、AppxAllUserStore），回退到 `unityhub.exe` 应用执行别名 |
-| 代理变量 | HTTP_PROXY / HTTPS_PROXY | UNITY_PROXYSERVER 优先，HTTP_PROXY / HTTPS_PROXY 作为回退 |
+端口测试只表示代理端口可以连接，不代表 Unity 登录、许可证或下载接口都能正常访问。实际效果取决于代理节点、规则、DNS 和当前网络环境。
 
-HubRoute 启动时始终注入两组变量，因此无需区分 Hub 版本；直连模式会同时清除这六个变量。
+### 自动检测没有找到代理怎么办？
 
-Hub 4.x 还会读取 Unity Editor 的 `UNITY_NOPROXY` 绕过列表，该变量一旦命中会连注入的代理一起跳过。HubRoute 在代理和直连两种模式下都会清除从父进程继承的 `UNITY_NOPROXY` / `unity_noproxy`，避免系统里已有的绕过配置让注入失效。
-
-4.x 的包内目录无法直接浏览（`C:\Program Files\WindowsApps` 受系统保护），路径由注册表中的包根目录加上 `AppxManifest.xml` 声明的入口程序推导。界面上的「已定位」来源会显示是 MSIX 应用包还是常用安装路径，并附带检测到的版本号。
-
-## 平台支持
-
-| 平台 | 启动 Unity Hub | 浏览器下载 | 状态 |
-|---|---:|---:|---|
-| Windows x64 / ARM64 | 支持 | 支持 | Windows x64 已验证 |
-| macOS x64 / Apple Silicon | 支持 | 支持 | CI 构建，等待更多实机验证 |
-| Linux x64 / ARM64 | 支持 | 打开官方软件源说明 | CI 构建，等待 X11/Wayland 实机验证 |
-
-不支持的 CPU 架构不会自动回退到其他安装包，以免下载无法运行的二进制文件。
-
-## 使用方式
-
-1. 启动本地代理软件。
-2. 打开 HubRoute，等待环境检测完成。
-3. 选择自动代理、手动代理或直连。
-4. 已安装 Unity Hub 时，确认程序路径后点击“启动 Unity Hub”。
-5. 未安装时，点击“浏览器下载”，然后在浏览器中完成下载和安装。
-
-自动模式没有检测到代理时，可以切换到手动模式填写完整的 HTTP 代理地址，例如：
+HubRoute 暂不解析 PAC / WPAD 自动配置脚本。请切换到“手动代理”，填写完整的 HTTP 代理地址，例如：
 
 ~~~text
 http://127.0.0.1:7890
 ~~~
 
-支持在代理 URI 中提供经过百分号编码的用户名和密码。界面和日志不会显示代理凭据。
+代理地址支持经过百分号编码的用户名和密码。界面与运行记录不会显示这些凭据。
 
-## 从源码运行
+### macOS 和 Linux 可以使用吗？
 
-需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。
+可以下载对应的实验版本，但目前重点验证平台是 Windows。若遇到启动或界面问题，欢迎提交 Issue。
 
-~~~powershell
-git clone https://github.com/HinataYoki/Unity_HubRoute.git HubRoute
-cd HubRoute
-dotnet restore HubRoute.slnx
-dotnet test HubRoute.slnx
-dotnet run --project src/HubRoute/HubRoute.csproj
-~~~
+## 隐私与安全
 
-Release 构建：
-
-~~~powershell
-dotnet build HubRoute.slnx -c Release
-~~~
-
-## 发布包
-
-以 v 开头的标签会触发 GitHub Actions，为以下 RID 生成自包含 ZIP：
-
-- win-x64
-- win-arm64
-- osx-x64
-- osx-arm64
-- linux-x64
-- linux-arm64
-
-自包含包不要求用户预装 .NET Runtime。HubRoute 自身尚未进行商业代码签名，Windows SmartScreen 或 macOS Gatekeeper 可能显示未知开发者提示；请从本仓库 Releases 下载并核对发布来源。
-
-每个发布 ZIP 只包含对应平台的主可执行文件，不包含 PDB 等调试符号。
-
-## 安全与隐私
-
-- 不修改 Windows 注册表中的代理配置，也不更改 macOS/Linux 的系统代理。
-- 代理环境变量只存在于 Unity Hub 子进程树。
-- 安装包链接限定为 Unity 官方 HTTPS CDN。
-- 代理凭据只用于当前网络请求，不写入磁盘或日志。
 - HubRoute 不包含遥测、账户系统或远程配置。
+- 不修改 Windows 注册表中的系统代理设置，也不修改 macOS / Linux 的系统代理。
+- 代理设置仅存在于 Unity Hub 子进程树中。
+- 代理凭据只用于当前启动，不写入磁盘或运行记录。
+- 下载入口只打开 Unity 官方 HTTPS 下载页。
 
-安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+遇到安全问题时，请按 [SECURITY.md](SECURITY.md) 私下报告，不要创建公开 Issue。
 
-## 已知限制
+## 参与与反馈
 
-- 不提供代理节点、订阅或规则配置。
-- 暂不解析 PAC/WPAD 自动代理脚本。
-- Linux 版 Unity Hub 使用官方软件源安装，没有稳定的官方单文件下载地址。
-- macOS 和 Linux 仍需要更多真实设备、桌面环境和企业网络验证。
-- 本项目无法保证特定代理节点持续访问 Unity 服务。
-
-## 参与开发
-
-提交问题或拉取请求前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。所有提交必须通过：
-
-~~~powershell
-dotnet test HubRoute.slnx
-dotnet build HubRoute.slnx -c Release
-~~~
+发现 Bug、兼容性问题或有功能建议，欢迎提交 Issue。开发与提交说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证与声明
 
 HubRoute 使用 [MIT License](LICENSE)。
 
-Unity、Unity Hub 及相关商标归 Unity Technologies 或其关联公司所有。HubRoute 是独立的社区项目，与 Unity Technologies 没有隶属、授权、赞助或认可关系。HubRoute 不分发 Unity Hub 二进制文件，只从 Unity 官方 CDN 获取安装包。
+Unity、Unity Hub 及相关商标归 Unity Technologies 或其关联公司所有。HubRoute 是独立的社区项目，与 Unity Technologies 没有隶属、授权、赞助或认可关系。HubRoute 不分发 Unity Hub 二进制文件，只打开 Unity 官方下载页。

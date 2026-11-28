@@ -2,13 +2,15 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using HubRoute.Models;
 using HubRoute.Services;
-using Lucide.Avalonia;
+using TKCode.Arc;
+using TKCode.Arc.Icons.Lucide;
 
 namespace HubRoute;
 
@@ -68,14 +70,15 @@ public partial class MainWindow : Window
         await RefreshEnvironmentAsync();
     }
 
-    /// <summary>Keeps the three proxy mode toggles mutually exclusive.</summary>
-    private void OnModeToggleClick(object? sender, RoutedEventArgs e)
+    /// <summary>Applies the proxy mode selected in the Arc segmented control.</summary>
+    private void OnModeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        _proxyMode = sender switch
+        _proxyMode = ModeSelector.SelectedValue switch
         {
-            ToggleButton button when button == ManualModeButton => ProxyMode.Manual,
-            ToggleButton button when button == DirectModeButton => ProxyMode.Direct,
-            _ => ProxyMode.Auto
+            "Manual" => ProxyMode.Manual,
+            "Direct" => ProxyMode.Direct,
+            "Auto" => ProxyMode.Auto,
+            _ => _proxyMode
         };
         UpdateModePanels();
         UpdateLaunchState();
@@ -91,8 +94,33 @@ public partial class MainWindow : Window
     /// <summary>Revalidates launch readiness when the Unity Hub path changes.</summary>
     private void OnHubPathTextChanged(object? sender, TextChangedEventArgs e)
     {
+        var path = HubPathTextBox.Text;
+        CopyHubPathButton.IsEnabled = !string.IsNullOrWhiteSpace(path);
+        ToolTip.SetTip(HubPathTextBox, string.IsNullOrWhiteSpace(path) ? null : path);
         UpdateHubPathStatus();
         UpdateLaunchState();
+    }
+
+    /// <summary>Copies the complete Unity Hub path so clipped values remain recoverable.</summary>
+    private async void OnCopyHubPathClick(object? sender, RoutedEventArgs e)
+    {
+        var path = HubPathTextBox.Text;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
+                            ?? throw new InvalidOperationException("当前平台没有剪贴板服务。");
+            await clipboard.SetTextAsync(path);
+            AddLog("已复制 Unity Hub 程序路径", LogTone.Success);
+        }
+        catch (Exception exception)
+        {
+            AddLog($"无法复制 Unity Hub 路径：{GetErrorMessage(exception)}", LogTone.Error);
+        }
     }
 
     /// <summary>Tests the currently selected proxy without transmitting an HTTP request.</summary>
@@ -264,7 +292,7 @@ public partial class MainWindow : Window
     {
         var documentationUri = OperatingSystem.IsLinux()
             ? new Uri("https://docs.unity.com/en-us/hub/install-hub-linux")
-            : new Uri("https://docs.unity.com/en-us/hub/install-hub");
+            : new Uri("https://docs.unity.com/en-us/hub/install-hub-win-mac");
         var opened = await Launcher.LaunchUriAsync(
             documentationUri);
         if (!opened)
@@ -273,19 +301,12 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Toggles between light and dark, then persists the choice for the next start.</summary>
-    private void OnToggleThemeClick(object? sender, RoutedEventArgs e)
+    /// <summary>Persists the appearance Arc is about to apply.</summary>
+    private void OnThemeChangeRequested(object? sender, ThemeSwitcherChangeRequestedEventArgs e)
     {
-        if (Application.Current is null)
-        {
-            return;
-        }
-
-        var variant = ActualThemeVariant == ThemeVariant.Dark
-            ? ThemeVariant.Light
-            : ThemeVariant.Dark;
-        Application.Current.RequestedThemeVariant = variant;
-        _settings.ThemeVariant = AppSettingsStore.ToSettingValue(variant);
+        _settings.ThemeVariant = e.Next == ThemeSwitcherAppearance.Dark
+            ? nameof(ThemeVariant.Dark)
+            : nameof(ThemeVariant.Light);
         if (!_settingsStore.Save(_settings))
         {
             AddLog("无法保存主题设置，下次启动将恢复系统主题", LogTone.Warning);
@@ -304,7 +325,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        Application.Current.RequestedThemeVariant = variant;
+        ArcTheme.Apply(theme => theme.Appearance(
+            variant == ThemeVariant.Dark
+                ? ArcAppearance.Dark
+                : ArcAppearance.Light));
     }
 
     /// <summary>Runs proxy and Unity Hub discovery concurrently and applies one coherent snapshot.</summary>
@@ -386,9 +410,6 @@ public partial class MainWindow : Window
     /// <summary>Shows only the panel associated with the active proxy mode.</summary>
     private void UpdateModePanels()
     {
-        AutoModeButton.IsChecked = _proxyMode == ProxyMode.Auto;
-        ManualModeButton.IsChecked = _proxyMode == ProxyMode.Manual;
-        DirectModeButton.IsChecked = _proxyMode == ProxyMode.Direct;
         AutoProxyPanel.IsVisible = _proxyMode == ProxyMode.Auto;
         ManualProxyPanel.IsVisible = _proxyMode == ProxyMode.Manual;
         DirectProxyPanel.IsVisible = _proxyMode == ProxyMode.Direct;
@@ -401,24 +422,29 @@ public partial class MainWindow : Window
         try
         {
             _hubLocator.ValidatePath(HubPathTextBox.Text ?? string.Empty);
-            HubPathBadge.Classes.Set("warningPill", false);
-            HubPathBadge.Classes.Set("dangerPill", false);
-            HubPathBadgeText.Text = "路径已就绪";
+            HubPathBadge.Tone = BadgeTone.Success;
+            HubPathBadge.Content = "路径已就绪";
+            HubPathBadgeIcon.Kind = LucideIconKind.Check;
         }
         catch (ArgumentException)
         {
-            HubPathBadge.Classes.Set("warningPill", true);
-            HubPathBadge.Classes.Set("dangerPill", false);
-            HubPathBadgeText.Text = string.IsNullOrWhiteSpace(HubPathTextBox.Text) ? "需要选择" : "路径无效";
+            HubPathBadge.Tone = BadgeTone.Warning;
+            HubPathBadge.Content = string.IsNullOrWhiteSpace(HubPathTextBox.Text) ? "需要选择" : "路径无效";
+            HubPathBadgeIcon.Kind = LucideIconKind.CircleAlert;
         }
     }
 
     /// <summary>Updates the connection badge using both color and explicit text.</summary>
     private void SetConnectionBadge(BadgeState state, string text)
     {
-        ConnectionBadge.Classes.Set("warningPill", state == BadgeState.Warning);
-        ConnectionBadge.Classes.Set("dangerPill", state == BadgeState.Error);
-        ConnectionBadgeText.Text = text;
+        ConnectionBadge.Tone = state switch
+        {
+            BadgeState.Success => BadgeTone.Success,
+            BadgeState.Warning => BadgeTone.Warning,
+            BadgeState.Error => BadgeTone.Danger,
+            _ => BadgeTone.Info
+        };
+        ConnectionBadge.Content = text;
         ConnectionBadgeIcon.Kind = state switch
         {
             BadgeState.Success => LucideIconKind.Check,
@@ -426,12 +452,6 @@ public partial class MainWindow : Window
             BadgeState.Error => LucideIconKind.CircleAlert,
             _ => LucideIconKind.SquareActivity
         };
-        ConnectionBadgeIcon.Foreground = GetResource<IBrush>(state switch
-        {
-            BadgeState.Warning => "WarningBrush",
-            BadgeState.Error => "DangerBrush",
-            _ => "AccentBrush"
-        });
     }
 
     /// <summary>Resolves the selected mode into a validated proxy URI or direct connection.</summary>
@@ -478,8 +498,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        HubDownloadDescription.Text =
-            $"在浏览器中获取 {installer.PlatformLabel} 安装包";
+        HubDownloadDescription.Text = OperatingSystem.IsWindows()
+            ? "获取 Unity Hub 4.x MSIX，由 Windows 托管更新"
+            : $"在浏览器中获取 {installer.PlatformLabel} 安装包";
         ToolTip.SetTip(HubDownloadDescription, installer.DownloadUri.ToString());
     }
 

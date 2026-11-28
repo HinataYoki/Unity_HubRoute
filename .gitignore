@@ -22,6 +22,10 @@ TestResults/
 !.env.example
 *.pfx
 *.p12
+*.p8
+*.b64
+*.cer
+*.mobileprovision
 *.key
 
 # Runtime leftovers

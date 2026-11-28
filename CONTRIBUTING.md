@@ -7,6 +7,7 @@
 - .NET 10 SDK
 - Windows、macOS 或 Linux
 - 可选：Unity Hub，用于端到端启动验证
+- 严格 NativeAOT 所需的本机 C/C++ 工具链；Windows 还必须安装 LLVM，并把 `llvm-ar`、`lld-link` 所在目录加入 `PATH`
 
 ~~~powershell
 dotnet restore HubRoute.slnx
@@ -21,7 +22,23 @@ dotnet run --project src/HubRoute/HubRoute.csproj
 3. 新增平台分支时，提供不依赖当前主机的参数化测试。
 4. 涉及网络或进程启动时，不修改系统全局代理，不记录代理凭据。
 5. 公开和私有方法使用简短 XML 注释说明职责与约束。
-6. 提交前运行测试和 Release 构建，确保 0 警告。
+6. 提交前运行测试、Release 构建和本机 RID 的严格 NativeAOT 发布，确保 0 警告。
+
+~~~powershell
+dotnet test HubRoute.slnx
+dotnet build HubRoute.slnx -c Release
+dotnet publish src/HubRoute/HubRoute.csproj -c Release -r win-x64 --warnaserror -o artifacts/HubRoute-win-x64-aot
+~~~
+
+严格 NativeAOT 发布目录必须只包含一个主可执行文件，不允许附带原生 DLL、PDB/DBG 或 dSYM。不得通过关闭 AOT/裁剪分析器、添加 `NoWarn`、改用运行时解压或忽略警告来通过发布。
+
+修改 macOS 打包或签名流程时，至少运行：
+
+~~~bash
+bash eng/macos/package.sh artifacts/HubRoute-osx-arm64 artifacts/release osx-arm64 0.0.0
+~~~
+
+没有 Apple Developer ID 与公证凭据时只能验证未签名 ZIP 的结构；正式签名和 Gatekeeper 验收必须在配置了相应 Secrets 的 macOS runner 上完成。
 
 ## 拉取请求
 

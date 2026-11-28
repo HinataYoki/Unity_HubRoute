@@ -53,8 +53,8 @@
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <sys:Double x:Key="FontSizeXs">11</sys:Double>
-  <sys:Double x:Key="FontSizeSm">12</sys:Double>
+  <sys:Double x:Key="FontSizeXs">12</sys:Double>
+  <sys:Double x:Key="FontSizeSm">13</sys:Double>
   <sys:Double x:Key="FontSizeBase">14</sys:Double>
   <sys:Double x:Key="FontSizeMd">16</sys:Double>
   <sys:Double x:Key="FontSizeLg">18</sys:Double>

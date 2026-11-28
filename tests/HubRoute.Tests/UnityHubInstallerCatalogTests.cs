@@ -26,9 +26,13 @@ public sealed class UnityHubInstallerCatalogTests
             : "x64";
         Assert.Contains(expectedArchitecture, result.FileName, StringComparison.Ordinal);
         Assert.EndsWith(
-            OperatingSystem.IsWindows() ? ".exe" : ".dmg",
+            OperatingSystem.IsWindows() ? ".msix" : ".dmg",
             result.FileName,
             StringComparison.OrdinalIgnoreCase);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal($"4.0.2/UnityHubSetup-4.0.2-{expectedArchitecture}.msix", result.FileName);
+        }
     }
 
     /// <summary>Maps every supported platform and architecture without consulting the host machine.</summary>
@@ -48,10 +52,11 @@ public sealed class UnityHubInstallerCatalogTests
             OSPlatform.OSX,
             Architecture.Arm64);
 
-        Assert.Equal("UnityHubSetup-x64.exe", windowsX64?.FileName);
-        Assert.Equal("UnityHubSetup-arm64.exe", windowsArm64?.FileName);
+        Assert.Equal("4.0.2/UnityHubSetup-4.0.2-x64.msix", windowsX64?.FileName);
+        Assert.Equal("4.0.2/UnityHubSetup-4.0.2-arm64.msix", windowsArm64?.FileName);
         Assert.Equal("UnityHubSetup-x64.dmg", macX64?.FileName);
         Assert.Equal("UnityHubSetup-arm64.dmg", macArm64?.FileName);
+        Assert.Equal("Windows（MSIX）", windowsX64?.PlatformLabel);
     }
 
     /// <summary>Declines unsupported systems instead of guessing a compatible installer.</summary>
