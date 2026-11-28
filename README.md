@@ -44,10 +44,10 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 | 平台 | 启动 Unity Hub | 官方下载入口 | 支持状态 |
 |---|---:|---:|---|
 | Windows 10 21H1+ / Windows 11，x64 或 ARM64 | 支持 | Hub 4.x MSIX | 推荐 |
-| macOS 13+，Intel 或 Apple Silicon | 支持 | 官方 DMG | 实验支持 |
+| macOS 13+，Intel 或 Apple Silicon | 支持 | 官方 DMG | 暂未开放下载 |
 | Linux x64 或 ARM64 | 支持 | 官方软件源说明 | 实验支持 |
 
-Windows 版已针对主流使用场景完成实机验证；macOS 和 Linux 版仍会继续完善，欢迎反馈使用中遇到的问题。
+Windows 版已针对主流使用场景完成实机验证；Linux 版为实验支持。macOS 发布包暂未开放下载。
 
 ## Windows 使用说明
 
@@ -114,7 +114,7 @@ http://127.0.0.1:7890
 
 ### macOS 和 Linux 可以使用吗？
 
-可以下载对应的实验版本，但目前重点验证平台是 Windows。若遇到启动或界面问题，欢迎提交 Issue。
+macOS 发布包暂未开放下载，Linux 版为实验支持。当前重点验证平台是 Windows；若遇到 Linux 启动或界面问题，欢迎提交 Issue。
 
 ## 隐私与安全
 
