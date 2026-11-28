@@ -24,7 +24,6 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 - **官方下载入口**：Windows 直达 Unity 官方 Hub 4.x MSIX，macOS 打开官方 DMG 下载页。
 - **路径清楚可见**：自动定位 Hub 安装位置，长路径支持悬停查看和一键复制。
 - **轻量便携**：Windows 版为单个 EXE，无需安装 .NET Runtime。
-- **清爽深色模式**：内置浅色与深色主题，并记住你的选择。
 
 ## 快速开始
 
