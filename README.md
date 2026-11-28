@@ -8,7 +8,7 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 
 [**下载最新版**](https://github.com/HinataYoki/Unity_HubRoute/releases/latest) · [快速开始](#快速开始) · [常见问题](#常见问题)
 
-> **当前版本 0.2.1**
+> **当前版本 0.2.2**
 >
 > HubRoute 不提供代理节点或网络隧道，使用前请先准备可用的本地或企业 HTTP 代理。
 
@@ -24,6 +24,7 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 - **官方下载入口**：Windows 直达 Unity 官方 Hub 4.x MSIX，macOS 打开官方 DMG 下载页。
 - **路径清楚可见**：自动定位 Hub 安装位置，长路径支持悬停查看和一键复制。
 - **轻量便携**：Windows 版为单个 EXE，无需安装 .NET Runtime。
+- **设置自动恢复**：记住连接方式、手动代理地址、Hub 路径和启动后退出选择。
 
 ## 快速开始
 
