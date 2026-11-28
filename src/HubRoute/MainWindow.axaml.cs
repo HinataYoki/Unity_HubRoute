@@ -27,6 +27,8 @@ public partial class MainWindow : Window
     private ProxyMode _proxyMode = ProxyMode.Auto;
     private int _logCount;
     private bool _isBusy;
+    private bool _restoringSettings;
+    private bool _settingsSaveWarningLogged;
 
     /// <summary>Initializes platform services and loads the window resources.</summary>
     public MainWindow()
@@ -34,7 +36,17 @@ public partial class MainWindow : Window
         _hubLauncher = new HubLauncher(_hubLocator);
         _settings = _settingsStore.Load();
         RestoreSavedTheme();
-        InitializeComponent();
+        _restoringSettings = true;
+        try
+        {
+            InitializeComponent();
+            RestoreSavedPreferences();
+        }
+        finally
+        {
+            _restoringSettings = false;
+        }
+
         PlatformLabel.Text = GetPlatformName();
         ConfigureHubInstaller();
         UpdateModePanels();
@@ -73,6 +85,11 @@ public partial class MainWindow : Window
     /// <summary>Applies the proxy mode selected in the Arc segmented control.</summary>
     private void OnModeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_restoringSettings)
+        {
+            return;
+        }
+
         _proxyMode = ModeSelector.SelectedValue switch
         {
             "Manual" => ProxyMode.Manual,
@@ -82,23 +99,46 @@ public partial class MainWindow : Window
         };
         UpdateModePanels();
         UpdateLaunchState();
+        PersistSettings();
     }
 
     /// <summary>Revalidates launch readiness when the manual proxy text changes.</summary>
     private void OnManualProxyTextChanged(object? sender, TextChangedEventArgs e)
     {
+        if (_restoringSettings)
+        {
+            return;
+        }
+
         SetConnectionBadge(BadgeState.Idle, "待测试");
         UpdateLaunchState();
+        PersistSettings();
     }
 
     /// <summary>Revalidates launch readiness when the Unity Hub path changes.</summary>
     private void OnHubPathTextChanged(object? sender, TextChangedEventArgs e)
     {
+        if (_restoringSettings)
+        {
+            return;
+        }
+
         var path = HubPathTextBox.Text;
         CopyHubPathButton.IsEnabled = !string.IsNullOrWhiteSpace(path);
         ToolTip.SetTip(HubPathTextBox, string.IsNullOrWhiteSpace(path) ? null : path);
         UpdateHubPathStatus();
         UpdateLaunchState();
+        PersistHubPath(path);
+        PersistSettings();
+    }
+
+    /// <summary>Saves the launch-after-exit preference as soon as the checkbox changes.</summary>
+    private void OnExitAfterLaunchChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_restoringSettings)
+        {
+            PersistSettings();
+        }
     }
 
     /// <summary>Copies the complete Unity Hub path so clipped values remain recoverable.</summary>
@@ -307,9 +347,90 @@ public partial class MainWindow : Window
         _settings.ThemeVariant = e.Next == ThemeSwitcherAppearance.Dark
             ? nameof(ThemeVariant.Dark)
             : nameof(ThemeVariant.Light);
-        if (!_settingsStore.Save(_settings))
+        PersistSettings();
+    }
+
+    /// <summary>Restores the saved route, proxy, Hub path, and post-launch behavior.</summary>
+    private void RestoreSavedPreferences()
+    {
+        _proxyMode = _settings.ProxyMode switch
         {
-            AddLog("无法保存主题设置，下次启动将恢复系统主题", LogTone.Warning);
+            AppSettingsStore.ManualProxyMode => ProxyMode.Manual,
+            AppSettingsStore.DirectProxyMode => ProxyMode.Direct,
+            _ => ProxyMode.Auto
+        };
+        ModeSelector.SelectedValue = _proxyMode switch
+        {
+            ProxyMode.Manual => AppSettingsStore.ManualProxyMode,
+            ProxyMode.Direct => AppSettingsStore.DirectProxyMode,
+            _ => AppSettingsStore.AutoProxyMode
+        };
+        ManualProxyTextBox.Text = _settings.ManualProxyAddress ?? string.Empty;
+        ExitAfterLaunchCheckBox.IsChecked = _settings.ExitAfterLaunch;
+
+        if (!string.IsNullOrWhiteSpace(_settings.HubPath))
+        {
+            try
+            {
+                HubPathTextBox.Text = _hubLocator.ValidatePath(_settings.HubPath);
+            }
+            catch (ArgumentException)
+            {
+                _settings.HubPath = null;
+                HubPathTextBox.Text = string.Empty;
+            }
+        }
+
+        UpdateModePanels();
+        UpdateHubPathStatus();
+        UpdateLaunchState();
+    }
+
+    /// <summary>Updates the saved Hub path only when the current text resolves to a real executable.</summary>
+    private void PersistHubPath(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            _settings.HubPath = null;
+            return;
+        }
+
+        try
+        {
+            _settings.HubPath = _hubLocator.ValidatePath(value);
+        }
+        catch (ArgumentException)
+        {
+            // Keep the last valid path while the user is still typing or choosing a new one.
+        }
+    }
+
+    /// <summary>Writes the current route and post-launch preferences without persisting credentials.</summary>
+    private void PersistSettings()
+    {
+        if (_restoringSettings)
+        {
+            return;
+        }
+
+        _settings.ProxyMode = _proxyMode switch
+        {
+            ProxyMode.Manual => AppSettingsStore.ManualProxyMode,
+            ProxyMode.Direct => AppSettingsStore.DirectProxyMode,
+            _ => AppSettingsStore.AutoProxyMode
+        };
+        _settings.ManualProxyAddress =
+            AppSettingsStore.NormalizeManualProxyAddress(ManualProxyTextBox.Text);
+        _settings.ExitAfterLaunch = ExitAfterLaunchCheckBox.IsChecked == true;
+
+        if (_settingsStore.Save(_settings))
+        {
+            _settingsSaveWarningLogged = false;
+        }
+        else if (!_settingsSaveWarningLogged)
+        {
+            _settingsSaveWarningLogged = true;
+            AddLog("无法保存设置，下次启动可能恢复默认值", LogTone.Warning);
         }
     }
 
@@ -380,7 +501,7 @@ public partial class MainWindow : Window
         ToolTip.SetTip(DetectedProxyValue, DetectedProxyValue.Text);
         AutoTestButton.IsEnabled = snapshot.Proxy is not null;
 
-        if (snapshot.Proxy is not null && _logCount == 0)
+        if (snapshot.Proxy is not null && string.IsNullOrWhiteSpace(ManualProxyTextBox.Text))
         {
             ManualProxyTextBox.Text = snapshot.Proxy.Uri.GetLeftPart(UriPartial.Authority);
         }

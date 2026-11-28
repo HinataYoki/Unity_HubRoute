@@ -6,11 +6,15 @@ using HubRoute.Models;
 namespace HubRoute.Services;
 
 /// <summary>
-/// Stores user preferences in the per-user configuration directory. The theme toggle only changes
-/// the running application, so the selected variant has to be written to disk to survive a restart.
+/// Stores user preferences in the per-user configuration directory so window state and proxy
+/// choices survive application restarts.
 /// </summary>
 public sealed class AppSettingsStore
 {
+    internal const string AutoProxyMode = "Auto";
+    internal const string ManualProxyMode = "Manual";
+    internal const string DirectProxyMode = "Direct";
+
     private const string DirectoryName = "HubRoute";
     private const string FileName = "settings.json";
 
@@ -54,8 +58,10 @@ public sealed class AppSettingsStore
             }
 
             var json = File.ReadAllText(_settingsPath);
-            return JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings)
-                   ?? new AppSettings();
+            var settings = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings)
+                           ?? new AppSettings();
+            Normalize(settings);
+            return settings;
         }
         catch (Exception exception) when (exception is IOException
                                           or UnauthorizedAccessException
@@ -72,6 +78,7 @@ public sealed class AppSettingsStore
     {
         try
         {
+            Normalize(settings);
             var directory = Path.GetDirectoryName(_settingsPath);
             if (!string.IsNullOrEmpty(directory))
             {
@@ -108,6 +115,45 @@ public sealed class AppSettingsStore
     internal static string ToSettingValue(ThemeVariant variant)
     {
         return variant == ThemeVariant.Dark ? nameof(ThemeVariant.Dark) : nameof(ThemeVariant.Light);
+    }
+
+    /// <summary>Maps a persisted proxy mode to a supported name, falling back to automatic discovery.</summary>
+    internal static string NormalizeProxyMode(string? value)
+    {
+        return value?.Trim() switch
+        {
+            var mode when string.Equals(mode, ManualProxyMode, StringComparison.OrdinalIgnoreCase)
+                => ManualProxyMode,
+            var mode when string.Equals(mode, DirectProxyMode, StringComparison.OrdinalIgnoreCase)
+                => DirectProxyMode,
+            _ => AutoProxyMode
+        };
+    }
+
+    /// <summary>Validates a manual proxy and removes credentials before it can be persisted.</summary>
+    internal static string? NormalizeManualProxyAddress(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        try
+        {
+            return UriSanitizer.Redact(ProxyDiscoveryService.ParseProxyUri(value));
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Canonicalizes persisted values before they are returned or written to disk.</summary>
+    private static void Normalize(AppSettings settings)
+    {
+        settings.ProxyMode = NormalizeProxyMode(settings.ProxyMode);
+        settings.ManualProxyAddress = NormalizeManualProxyAddress(settings.ManualProxyAddress);
+        settings.HubPath = string.IsNullOrWhiteSpace(settings.HubPath) ? null : settings.HubPath.Trim();
     }
 }
 

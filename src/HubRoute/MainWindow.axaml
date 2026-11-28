@@ -277,7 +277,6 @@
               <arc:Input x:Name="ManualProxyTextBox"
                          Label="HTTP 代理地址"
                          Size="Small"
-                         Text="http://127.0.0.1:7890"
                          Placeholder="http://127.0.0.1:7890"
                          FontFamily="Cascadia Mono, Consolas, monospace"
                          TextChanged="OnManualProxyTextChanged"
@@ -430,7 +429,7 @@
             <StackPanel Grid.Column="1" Spacing="8" HorizontalAlignment="Right">
               <arc:Checkbox x:Name="ExitAfterLaunchCheckBox"
                             Content="启动后退出 HubRoute"
-                            IsChecked="True"
+                            IsCheckedChanged="OnExitAfterLaunchChanged"
                             HorizontalAlignment="Right" />
               <arc:Button x:Name="LaunchButton"
                           Size="Large"
