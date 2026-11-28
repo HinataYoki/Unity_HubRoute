@@ -13,6 +13,7 @@ VERSION="$4"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 APP_NAME="HubRoute"
+EXPECTED_BUNDLE_IDENTIFIER="dev.hinatayoki.hubroute"
 APP_BUNDLE="$OUTPUT_DIR/$APP_NAME.app"
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/hubroute-package.XXXXXX")"
 shopt -s nullglob dotglob
@@ -83,6 +84,11 @@ sed \
   -e "s|__BUNDLE_VERSION__|$BUILD_NUMBER|g" \
   "$ROOT_DIR/eng/macos/Info.plist" > "$APP_BUNDLE/Contents/Info.plist"
 plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+BUNDLE_IDENTIFIER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_BUNDLE/Contents/Info.plist")"
+if [[ "$BUNDLE_IDENTIFIER" != "$EXPECTED_BUNDLE_IDENTIFIER" ]]; then
+  echo "Unexpected CFBundleIdentifier: $BUNDLE_IDENTIFIER" >&2
+  exit 1
+fi
 
 SIGNED=0
 NOTARIZED=0
@@ -157,9 +163,8 @@ else
 fi
 
 ARTIFACT_PATH="$OUTPUT_DIR/$ARTIFACT_NAME"
-rm -f "$ARTIFACT_PATH" "$ARTIFACT_PATH.sha256"
+rm -f "$ARTIFACT_PATH"
 ditto -c -k --keepParent "$APP_BUNDLE" "$ARTIFACT_PATH"
-shasum -a 256 "$ARTIFACT_PATH" > "$ARTIFACT_PATH.sha256"
 
 echo "macOS artifact: $ARTIFACT_PATH"
 echo "Signed: $SIGNED"

@@ -216,7 +216,6 @@ jobs:
             artifacts/release/*.exe
             artifacts/release/*.tar.gz
             artifacts/release/*.zip
-            artifacts/release/*.zip.sha256
           if-no-files-found: error
 
   release:
