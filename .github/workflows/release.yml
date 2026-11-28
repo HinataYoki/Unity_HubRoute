@@ -212,7 +212,11 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: HubRoute-${{ matrix.rid }}
-          path: artifacts/release/*
+          path: |
+            artifacts/release/*.exe
+            artifacts/release/*.tar.gz
+            artifacts/release/*.zip
+            artifacts/release/*.zip.sha256
           if-no-files-found: error
 
   release:
@@ -234,6 +238,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
+          unexpected="$(find artifacts -mindepth 1 -maxdepth 1 ! -type f -print -quit)"
+          if [[ -n "$unexpected" ]]; then
+            echo "Release assets must be files, found: $unexpected" >&2
+            exit 1
+          fi
           release_title="HubRoute $GITHUB_REF_NAME - Unity Hub 4.x 下载与代理启动工具"
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             gh release create "$GITHUB_REF_NAME" artifacts/* --title "$release_title" --generate-notes --prerelease --verify-tag
