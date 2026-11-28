@@ -1,5 +1,6 @@
 ﻿using Avalonia;
 using System;
+using System.IO;
 using Avalonia.Media;
 using TKCode.Arc;
 using TKCode.Arc.Fonts;
@@ -17,7 +18,25 @@ class Program
 
     /// <summary>Builds the platform-detected Avalonia application used by runtime and tests.</summary>
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        var builder = AppBuilder.Configure<App>();
+        if (OperatingSystem.IsMacOS())
+        {
+            var nativeLibraryPath = Path.Combine(AppContext.BaseDirectory, "libAvaloniaNative.dylib");
+            if (!File.Exists(nativeLibraryPath))
+            {
+                throw new FileNotFoundException(
+                    "The Avalonia macOS native library is missing from the application bundle.",
+                    nativeLibraryPath);
+            }
+
+            builder = builder.With(new AvaloniaNativePlatformOptions
+            {
+                AvaloniaNativeLibraryPath = nativeLibraryPath
+            });
+        }
+
+        return builder
             .UsePlatformDetect()
 #if DEBUG
             .WithDeveloperTools()
@@ -30,4 +49,5 @@ class Program
                     .Appearance(ArcAppearance.System)
                     .Accent(s_accent)))
             .LogToTrace();
+    }
 }

@@ -30,7 +30,7 @@ dotnet build HubRoute.slnx -c Release
 dotnet publish src/HubRoute/HubRoute.csproj -c Release -r win-x64 --warnaserror -o artifacts/HubRoute-win-x64-aot
 ~~~
 
-严格 NativeAOT 发布目录必须只包含一个主可执行文件，不允许附带原生 DLL、PDB/DBG 或 dSYM。不得通过关闭 AOT/裁剪分析器、添加 `NoWarn`、改用运行时解压或忽略警告来通过发布。
+Windows 和 Linux 的严格 NativeAOT 发布目录必须只包含一个主可执行文件。macOS 的 `.app` 会随主可执行文件一同携带 Avalonia 12.2 官方 `libAvaloniaNative.dylib`；除此之外不允许附带原生 DLL、PDB/DBG 或 dSYM。不得通过关闭 AOT/裁剪分析器、添加 `NoWarn`、改用运行时解压或忽略警告来通过发布。
 
 修改 macOS 打包或签名流程时，至少运行：
 

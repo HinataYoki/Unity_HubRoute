@@ -21,7 +21,7 @@ cleanup() {
   rm -rf "$TEMP_DIR"
 }
 fail_publish_output() {
-  echo "NativeAOT publish output must contain only the executable $APP_NAME." >&2
+  echo "NativeAOT publish output must contain $APP_NAME and libAvaloniaNative.dylib." >&2
   if [[ ${#PUBLISH_ENTRIES[@]} -gt 0 ]]; then
     printf '%s\n' "${PUBLISH_ENTRIES[@]}" >&2
   fi
@@ -39,12 +39,19 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
 fi
 
 PUBLISH_ENTRIES=("$PUBLISH_DIR"/*)
-[[ ${#PUBLISH_ENTRIES[@]} -eq 1 ]] || fail_publish_output
-[[ -f "${PUBLISH_ENTRIES[0]}" && -x "${PUBLISH_ENTRIES[0]}" && "${PUBLISH_ENTRIES[0]}" == "$PUBLISH_DIR/$APP_NAME" ]] || fail_publish_output
+[[ -f "$PUBLISH_DIR/$APP_NAME" && -x "$PUBLISH_DIR/$APP_NAME" ]] || fail_publish_output
+[[ -f "$PUBLISH_DIR/libAvaloniaNative.dylib" ]] || fail_publish_output
+for entry in "${PUBLISH_ENTRIES[@]}"; do
+  case "$(basename "$entry")" in
+    "$APP_NAME"|libAvaloniaNative.dylib) ;;
+    *) fail_publish_output ;;
+  esac
+done
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 install -m 0755 "$PUBLISH_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+install -m 0644 "$PUBLISH_DIR/libAvaloniaNative.dylib" "$APP_BUNDLE/Contents/MacOS/libAvaloniaNative.dylib"
 
 ICONSET_DIR="$TEMP_DIR/$APP_NAME.iconset"
 mkdir -p "$ICONSET_DIR"
@@ -96,11 +103,15 @@ if [[ -n "$APPLE_KEY_BASE64" || -n "$APPLE_KEY_ID" || -n "$APPLE_ISSUER_ID" ]]; 
 fi
 
 if [[ -n "$SIGNING_IDENTITY" ]]; then
+  for library in "$APP_BUNDLE"/Contents/MacOS/*.dylib; do
+    codesign --force --timestamp --options runtime \
+      --sign "$SIGNING_IDENTITY" "$library"
+  done
   codesign --force --timestamp --options runtime \
     --sign "$SIGNING_IDENTITY" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
   codesign --force --timestamp --options runtime \
     --sign "$SIGNING_IDENTITY" "$APP_BUNDLE"
-  codesign --verify --strict --verbose=2 "$APP_BUNDLE"
+  codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
   SIGNED=1
 fi
 

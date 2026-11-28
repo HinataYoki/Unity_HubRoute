@@ -27,6 +27,10 @@ jobs:
             rid: win-x64
           - os: windows-11-arm
             rid: win-arm64
+          - os: macos-15-intel
+            rid: osx-x64
+          - os: macos-latest
+            rid: osx-arm64
           - os: ubuntu-latest
             rid: linux-x64
           - os: ubuntu-24.04-arm
@@ -84,15 +88,32 @@ jobs:
           -p:DebugSymbols=false
           -o artifacts/HubRoute-${{ matrix.rid }}
 
-      - name: Verify single-file NativeAOT output
+      - name: Verify NativeAOT output
         shell: pwsh
         run: |
-          $executable = if ($env:RUNNER_OS -eq 'Windows') { 'HubRoute.exe' } else { 'HubRoute' }
           $output = "artifacts/HubRoute-${{ matrix.rid }}"
           $entries = @(Get-ChildItem -LiteralPath $output -Force)
-          if ($entries.Count -ne 1 -or $entries[0].Name -ne $executable -or $entries[0].PSIsContainer) {
-            $names = ($entries | ForEach-Object Name) -join ', '
-            throw "Expected exactly one NativeAOT executable ($executable), found: $names"
+          $directories = @($entries | Where-Object PSIsContainer)
+          if ($env:RUNNER_OS -eq 'macOS') {
+            $expectedNames = @('HubRoute', 'libAvaloniaNative.dylib')
+            $actualNames = @($entries | ForEach-Object Name | Sort-Object)
+            $difference = @(Compare-Object ($expectedNames | Sort-Object) $actualNames)
+            if ($difference.Count -ne 0 -or $directories.Count -ne 0) {
+              $names = $actualNames -join ', '
+              throw "Expected HubRoute and libAvaloniaNative.dylib, found: $names"
+            }
+          }
+          elseif ($env:RUNNER_OS -eq 'Windows') {
+            if ($entries.Count -ne 1 -or $entries[0].Name -ne 'HubRoute.exe' -or $directories.Count -ne 0) {
+              $names = ($entries | ForEach-Object Name) -join ', '
+              throw "Expected only HubRoute.exe, found: $names"
+            }
+          }
+          else {
+            if ($entries.Count -ne 1 -or $entries[0].Name -ne 'HubRoute' -or $directories.Count -ne 0) {
+              $names = ($entries | ForEach-Object Name) -join ', '
+              throw "Expected only HubRoute, found: $names"
+            }
           }
 
       - name: Validate Apple release credentials
