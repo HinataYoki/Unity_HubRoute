@@ -8,7 +8,7 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 
 [**下载最新版**](https://github.com/HinataYoki/Unity_HubRoute/releases/latest) · [快速开始](#快速开始) · [常见问题](#常见问题)
 
-> **当前版本 0.2.2**
+> **当前版本 0.2.3**
 >
 > HubRoute 不提供代理节点或网络隧道，使用前请先准备可用的本地或企业 HTTP 代理。
 
@@ -20,6 +20,7 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 - **三种连接方式**：自动代理、手动代理和直连，随时切换。
 - **只影响 Unity**：代理设置仅作用于 Unity Hub 及其子进程，不改系统全局代理。
 - **一条链路直达编辑器**：通过 Hub 打开的 Unity Editor、Package Manager 和 Git HTTPS 请求通常也会继承代理。
+- **下载源预检**：测试连接和启动 Hub 前检查 Unity 国际下载 CDN，提前发现中国镜像分流、代理认证、TLS 和 HTTP 错误。
 - **兼容新旧 Hub**：支持 Unity Hub 3.x 常规安装和 4.x MSIX 应用包，也可手动选择程序。
 - **官方下载入口**：Windows 直达 Unity 官方 Hub 4.x MSIX，macOS 打开官方 DMG 下载页。
 - **路径清楚可见**：自动定位 Hub 安装位置，长路径支持悬停查看和一键复制。
@@ -32,7 +33,9 @@ HubRoute 是一款轻量、开源、跨平台的 Unity Hub 代理启动器。它
 2. **打开 HubRoute。** 等待系统代理和 Unity Hub 环境检测完成。
 3. **选择连接方式。** 通常选择“自动检测”；需要指定地址时选择“手动代理”；不需要代理时选择“直连”。
 4. **准备 Unity Hub。** 已安装时确认程序路径；未安装时点击“浏览器下载”获取官方 Hub 4.x MSIX。
-5. **启动 Unity Hub。** 点击“启动 Unity Hub”，随后可在 Hub 中登录并下载 Unity Editor。
+5. **启动 Unity Hub。** 点击“启动 Unity Hub”后会先用当前连接预检国际下载源；通过后继续启动，未通过时可选择取消或仍然启动。
+
+点击“连接方式”右侧的“测试连接”会先检测代理端口，再检查 Unity 国际下载源；结果与检测结果并排显示。预检不会下载完整安装包，对安装包仅发送响应头请求。
 
 ![通过 Unity Hub 下载 Unity 编辑器](docs/screenshots/unity-hub-editor-download.png)
 
@@ -102,6 +105,18 @@ HubRoute → Unity Hub → Unity Editor → Unity Package Manager → Git (HTTPS
 ### 端口测试正常，为什么仍无法登录或下载？
 
 端口测试只表示代理端口可以连接，不代表 Unity 登录、许可证或下载接口都能正常访问。实际效果取决于代理节点、规则、DNS 和当前网络环境。
+
+### “请求被分流到中国镜像”是什么意思？
+
+Unity Hub 请求的是 `download.unity3d.com`，但 Akamai 会根据连接出口和代理规则返回 `download.unitychina.cn`；中国大陆和港澳出口都可能触发该分流。Hub 4.x 不会跟随这个镜像重定向，随后可能表现为 `Validation Failed`、`404` 或 TLS 连接中断。
+
+HubRoute 会在“测试连接”和启动 Hub 前检查这一跳。看到该提示时，请确认下载域名没有命中 `DIRECT` 规则，并尝试把节点固定到美国、日本或新加坡等地后重新检测。
+
+### 预检通过后，Hub 下载仍会失败吗？
+
+会。预检只验证当前时刻、当前代理链路上的 Unity 官方安装包响应头，不能覆盖完整下载期间的网络波动、节点切换、登录或许可证请求，也不能替代 Hub 对下载文件的完整性校验。出现 `Validation Failed` 时，仍应检查下载源、节点稳定性和代理规则。
+
+预检未通过不会强制阻止启动。HubRoute 会显示原因和处理建议，你可以取消启动，也可以确认后继续启动 Hub。
 
 ### 自动检测没有找到代理怎么办？
 

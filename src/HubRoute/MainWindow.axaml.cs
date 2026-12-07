@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private readonly ProxyDiscoveryService _proxyDiscovery = new();
     private readonly UnityHubLocator _hubLocator = new();
     private readonly HubLauncher _hubLauncher;
+    private readonly UnityDownloadPreflightService _downloadPreflightService = new();
     private readonly AppSettingsStore _settingsStore = new();
     private readonly AppSettings _settings;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
@@ -98,6 +99,8 @@ public partial class MainWindow : Window
             _ => _proxyMode
         };
         UpdateModePanels();
+        SetConnectionBadge(BadgeState.Idle, "待测试");
+        ResetDownloadPreflightState();
         UpdateLaunchState();
         PersistSettings();
     }
@@ -111,6 +114,7 @@ public partial class MainWindow : Window
         }
 
         SetConnectionBadge(BadgeState.Idle, "待测试");
+        ResetDownloadPreflightState();
         UpdateLaunchState();
         PersistSettings();
     }
@@ -163,26 +167,49 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Tests the currently selected proxy without transmitting an HTTP request.</summary>
-    private async void OnTestProxyClick(object? sender, RoutedEventArgs e)
+    /// <summary>Tests the selected route and checks Unity's international download source.</summary>
+    private async void OnTestConnectionClick(object? sender, RoutedEventArgs e)
     {
         try
         {
-            var uri = GetActiveProxyUri()
-                      ?? throw new InvalidOperationException("当前模式没有可测试的代理地址。");
+            var proxy = GetActiveProxyUri();
+            if (_proxyMode != ProxyMode.Direct && proxy is null)
+            {
+                throw new InvalidOperationException("当前模式没有可测试的代理地址。");
+            }
+
             SetBusy(true);
-            var available = await ProxyDiscoveryService.IsAvailableAsync(uri, _lifetimeCancellation.Token);
-            SetConnectionBadge(
-                available ? BadgeState.Success : BadgeState.Warning,
-                available ? "连接正常" : "无响应");
-            AddLog(
-                $"代理测试：{UriSanitizer.Redact(uri)} {(available ? "可连接" : "无响应")}",
-                available ? LogTone.Success : LogTone.Warning);
+            if (proxy is not null)
+            {
+                SetConnectionBadge(BadgeState.Idle, "检测代理");
+                var available = await ProxyDiscoveryService.IsAvailableAsync(
+                    proxy,
+                    _lifetimeCancellation.Token);
+                if (!available)
+                {
+                    SetConnectionBadge(BadgeState.Warning, "代理无响应");
+                    ResetDownloadPreflightState();
+                    AddLog(
+                        $"代理测试：{UriSanitizer.Redact(proxy)} 无响应，已跳过下载源预检",
+                        LogTone.Warning);
+                    return;
+                }
+
+                AddLog($"代理测试：{UriSanitizer.Redact(proxy)} 可连接", LogTone.Success);
+            }
+
+            SetConnectionBadge(BadgeState.Idle, "预检下载源");
+            var preflight = await CheckDownloadSourceAsync(proxy);
+            UpdateConnectionBadgeFromPreflight(preflight);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException) when (_lifetimeCancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
         {
             SetConnectionBadge(BadgeState.Error, "地址无效");
-            AddLog($"代理测试失败：{GetErrorMessage(exception)}", LogTone.Error);
+            ResetDownloadPreflightState();
+            AddLog($"连接测试失败：{GetErrorMessage(exception)}", LogTone.Error);
         }
         finally
         {
@@ -284,6 +311,21 @@ public partial class MainWindow : Window
                 AddLog(
                     "现有 Unity Editor 不会继承新代理；请保存并从重新启动的 Hub 再打开项目",
                     LogTone.Warning);
+            }
+
+            SetBusy(true);
+            var preflight = await CheckDownloadSourceAsync(proxy);
+            UpdateConnectionBadgeFromPreflight(preflight);
+            if (!preflight.IsSuccess)
+            {
+                var continueLaunch = await new DownloadSourceDialog(preflight).ShowDialog<bool>(this);
+                if (!continueLaunch)
+                {
+                    AddLog("下载源预检未通过，已取消启动 Unity Hub", LogTone.Warning);
+                    return;
+                }
+
+                AddLog("下载源预检未通过；已选择仍然启动 Unity Hub", LogTone.Warning);
             }
 
             SetBusy(true, launching: true);
@@ -499,7 +541,6 @@ public partial class MainWindow : Window
         DetectedProxyValue.Text = snapshot.Proxy?.DisplayUrl ?? "未检测到代理";
         DetectedProxySource.Text = snapshot.Proxy?.Source ?? "请启动本地代理后重新检测";
         ToolTip.SetTip(DetectedProxyValue, DetectedProxyValue.Text);
-        AutoTestButton.IsEnabled = snapshot.Proxy is not null;
 
         if (snapshot.Proxy is not null && string.IsNullOrWhiteSpace(ManualProxyTextBox.Text))
         {
@@ -522,9 +563,8 @@ public partial class MainWindow : Window
         }
 
         UpdateHubPathStatus();
-        SetConnectionBadge(
-            snapshot.Proxy?.IsAvailable == true ? BadgeState.Success : BadgeState.Idle,
-            snapshot.Proxy?.IsAvailable == true ? "代理可用" : "待测试");
+        SetConnectionBadge(BadgeState.Idle, "待测试");
+        ResetDownloadPreflightState();
         UpdateLaunchState();
     }
 
@@ -534,7 +574,6 @@ public partial class MainWindow : Window
         AutoProxyPanel.IsVisible = _proxyMode == ProxyMode.Auto;
         ManualProxyPanel.IsVisible = _proxyMode == ProxyMode.Manual;
         DirectProxyPanel.IsVisible = _proxyMode == ProxyMode.Direct;
-        ConnectionBadge.IsVisible = _proxyMode != ProxyMode.Direct;
     }
 
     /// <summary>Validates the selected path and updates its text-and-icon status.</summary>
@@ -587,7 +626,127 @@ public partial class MainWindow : Window
         };
     }
 
-    /// <summary>Enables launch only when the path and selected route contain required values.</summary>
+    /// <summary>Runs one preflight check and mirrors its result in the main window and activity log.</summary>
+    private async Task<DownloadPreflightResult> CheckDownloadSourceAsync(Uri? proxy)
+    {
+        SetDownloadPreflightCheckingState();
+        DownloadPreflightResult result;
+        try
+        {
+            result = await _downloadPreflightService.CheckAsync(
+                proxy,
+                _lifetimeCancellation.Token);
+        }
+        catch (OperationCanceledException) when (_lifetimeCancellation.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            result = new DownloadPreflightResult(
+                DownloadPreflightStatus.NetworkError,
+                UnityDownloadPreflightService.FallbackProbeUri,
+                null,
+                null,
+                null,
+                TimeSpan.Zero,
+                $"预检请求未能完成（{exception.GetType().Name}）");
+        }
+
+        ApplyDownloadPreflightResult(result);
+        AddLog(
+            $"下载源预检：{result.Summary} · {result.Detail}",
+            result.IsSuccess
+                ? LogTone.Success
+                : result.Status == DownloadPreflightStatus.ChinaMirrorRedirect
+                    ? LogTone.Warning
+                    : LogTone.Error);
+        return result;
+    }
+
+    /// <summary>Clears a result that belonged to a different selected route.</summary>
+    private void ResetDownloadPreflightState()
+    {
+        DownloadPreflightBadge.Tone = BadgeTone.Info;
+        DownloadPreflightBadge.Content = "未检查";
+        DownloadPreflightValue.Text = "点击“测试连接”检查 Unity 国际下载源";
+        DownloadPreflightDetail.Text = "失败通常与代理出口 IP 有关；请更换节点后再次测试。";
+        DownloadPreflightGuidance.IsVisible = false;
+        DownloadPreflightGuidance.Text = string.Empty;
+        DownloadPreflightIcon.Kind = LucideIconKind.ShieldCheck;
+        DownloadPreflightIcon.Foreground = GetResource<IBrush>("TextMutedBrush");
+        DownloadPreflightCard.Background = GetResource<IBrush>("SurfaceSubtleBrush");
+        DownloadPreflightCard.BorderBrush = GetResource<IBrush>("BorderBrush");
+        ToolTip.SetTip(DownloadPreflightDetail, null);
+    }
+
+    /// <summary>Shows an in-progress state while the selected route is being checked.</summary>
+    private void SetDownloadPreflightCheckingState()
+    {
+        DownloadPreflightBadge.Tone = BadgeTone.Info;
+        DownloadPreflightBadge.Content = "检查中";
+        DownloadPreflightValue.Text = "正在检查 Unity 国际下载源";
+        DownloadPreflightDetail.Text = "正在通过当前连接请求 Unity 官方安装包地址。";
+        DownloadPreflightGuidance.IsVisible = false;
+        DownloadPreflightGuidance.Text = string.Empty;
+        DownloadPreflightIcon.Kind = LucideIconKind.LoaderCircle;
+        DownloadPreflightIcon.Foreground = GetResource<IBrush>("AccentBrush");
+        DownloadPreflightCard.Background = GetResource<IBrush>("AccentSubtleBrush");
+        DownloadPreflightCard.BorderBrush = GetResource<IBrush>("AccentBrush");
+        ToolTip.SetTip(DownloadPreflightDetail, null);
+    }
+
+    /// <summary>Applies a completed preflight result with an accessible color and concise guidance.</summary>
+    private void ApplyDownloadPreflightResult(DownloadPreflightResult result)
+    {
+        var isMirror = result.Status == DownloadPreflightStatus.ChinaMirrorRedirect;
+        var toneKey = result.IsSuccess
+            ? "SuccessBrush"
+            : isMirror
+                ? "WarningBrush"
+                : "DangerBrush";
+        var backgroundKey = result.IsSuccess
+            ? "AccentSubtleBrush"
+            : isMirror
+                ? "WarningSubtleBrush"
+                : "DangerSubtleBrush";
+
+        DownloadPreflightBadge.Tone = result.IsSuccess
+            ? BadgeTone.Success
+            : isMirror
+                ? BadgeTone.Warning
+                : BadgeTone.Danger;
+        DownloadPreflightBadge.Content = result.IsSuccess ? "已通过" : "未通过";
+        DownloadPreflightValue.Text = result.Summary;
+        DownloadPreflightDetail.Text = result.Detail;
+        DownloadPreflightGuidance.Text = result.Guidance;
+        DownloadPreflightGuidance.IsVisible = !result.IsSuccess;
+        DownloadPreflightIcon.Kind = result.IsSuccess
+            ? LucideIconKind.Check
+            : LucideIconKind.CircleAlert;
+        DownloadPreflightIcon.Foreground = GetResource<IBrush>(toneKey);
+        DownloadPreflightCard.Background = GetResource<IBrush>(backgroundKey);
+        DownloadPreflightCard.BorderBrush = GetResource<IBrush>(toneKey);
+        DownloadPreflightGuidance.Foreground = GetResource<IBrush>(toneKey);
+        ToolTip.SetTip(DownloadPreflightDetail, result.Guidance);
+    }
+
+    /// <summary>Combines the download-source result with the selected connection mode.</summary>
+    private void UpdateConnectionBadgeFromPreflight(DownloadPreflightResult result)
+    {
+        var direct = _proxyMode == ProxyMode.Direct;
+        SetConnectionBadge(
+            result.IsSuccess ? BadgeState.Success : BadgeState.Warning,
+            result.IsSuccess
+                ? direct
+                    ? "直连可用"
+                    : "连接正常"
+                : direct
+                    ? "直连受限"
+                    : "下载受限");
+    }
+
+    /// <summary>Updates launch and route-test availability from the current path and connection mode.</summary>
     private void UpdateLaunchState()
     {
         var hasPath = !string.IsNullOrWhiteSpace(HubPathTextBox.Text);
@@ -595,6 +754,7 @@ public partial class MainWindow : Window
                        || (_proxyMode == ProxyMode.Auto && _snapshot?.Proxy is not null)
                        || (_proxyMode == ProxyMode.Manual && !string.IsNullOrWhiteSpace(ManualProxyTextBox.Text));
         LaunchButton.IsEnabled = !_isBusy && hasPath && hasRoute;
+        TestConnectionButton.IsEnabled = !_isBusy && hasRoute;
 
         LaunchSummaryText.Text = _proxyMode switch
         {
@@ -629,7 +789,9 @@ public partial class MainWindow : Window
     private void SetBusy(bool isBusy, bool launching = false)
     {
         _isBusy = isBusy;
-        AutoTestButton.IsEnabled = !isBusy && _snapshot?.Proxy is not null;
+        RefreshButton.IsEnabled = !isBusy;
+        ModeSelector.IsEnabled = !isBusy;
+        ManualProxyTextBox.IsEnabled = !isBusy;
         RefreshIcon.Opacity = isBusy ? 0.45 : 1;
         LaunchButtonText.Text = launching ? "正在启动" : "启动 Unity Hub";
         UpdateLaunchState();

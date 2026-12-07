@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="HubRoute.DownloadSourceDialog"
+        Title="Unity 下载源预检未通过"
+        Icon="/Assets/HubRoute.ico"
+        Width="560"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Border Padding="24">
+    <StackPanel Spacing="20">
+      <StackPanel Spacing="7">
+        <TextBlock Classes="h1" Text="Unity 下载源预检未通过" />
+        <TextBlock x:Name="StatusText"
+                   Foreground="{DynamicResource TextSecondaryBrush}"
+                   FontWeight="SemiBold"
+                   TextWrapping="Wrap" />
+        <TextBlock x:Name="DetailText"
+                   Classes="mono muted"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+
+      <Border Padding="14"
+              CornerRadius="{StaticResource RadiusMd}"
+              Background="{DynamicResource WarningSubtleBrush}"
+              BorderBrush="{DynamicResource WarningBrush}"
+              BorderThickness="1">
+        <StackPanel Spacing="7">
+          <TextBlock Foreground="{DynamicResource TextSecondaryBrush}"
+                     FontWeight="SemiBold"
+                     Text="当前连接可能让 Hub 下载失败或校验失败" />
+          <TextBlock x:Name="GuidanceText"
+                     Foreground="{DynamicResource TextSecondaryBrush}"
+                     TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock Classes="muted"
+                 Text="预检只请求官方安装包的响应头，不会下载编辑器，也不能替代 Hub 随后的完整下载与校验。失败时仍可继续启动 Hub，但下载行为通常不会自行改善。"
+                 TextWrapping="Wrap" />
+
+      <StackPanel Orientation="Horizontal"
+                  HorizontalAlignment="Right"
+                  Spacing="10">
+        <Button x:Name="CancelButton"
+                Classes="secondary"
+                Content="取消启动"
+                IsCancel="True"
+                Click="OnCancelClick" />
+        <Button Classes="primary"
+                Content="仍然启动 Hub"
+                Click="OnContinueClick" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

@@ -77,7 +77,8 @@
         <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
           <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
             <TextBlock Classes="label" Text="环境状态" VerticalAlignment="Center" />
-            <arc:Button Grid.Column="1"
+            <arc:Button x:Name="RefreshButton"
+                        Grid.Column="1"
                         Variant="Secondary"
                         Size="Small"
                         Width="34"
@@ -194,18 +195,35 @@
                 <TextBlock Classes="muted mono" Text="01" />
                 <TextBlock Classes="h2" Text="连接方式" />
               </StackPanel>
-              <arc:Badge x:Name="ConnectionBadge"
-                         Grid.Column="1"
-                         Tone="Info"
-                         Size="Small"
-                         Content="待测试">
-                <arc:Badge.Icon>
-                  <lucide:LucideIcon x:Name="ConnectionBadgeIcon"
-                                     Kind="SquareActivity"
-                                     Size="13"
-                                     AutomationProperties.AccessibilityView="Raw" />
-                </arc:Badge.Icon>
-              </arc:Badge>
+              <StackPanel Grid.Column="1"
+                          Orientation="Horizontal"
+                          Spacing="8"
+                          VerticalAlignment="Center">
+                <arc:Badge x:Name="ConnectionBadge"
+                           Tone="Info"
+                           Size="Small"
+                           Content="待测试">
+                  <arc:Badge.Icon>
+                    <lucide:LucideIcon x:Name="ConnectionBadgeIcon"
+                                       Kind="SquareActivity"
+                                       Size="13"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                  </arc:Badge.Icon>
+                </arc:Badge>
+                <arc:Button x:Name="TestConnectionButton"
+                            Variant="Secondary"
+                            Size="Small"
+                            Click="OnTestConnectionClick"
+                            ToolTip.Tip="测试代理连接，并检查 Unity 国际下载源"
+                            AutomationProperties.AutomationId="connection.test"
+                            AutomationProperties.Name="测试连接和 Unity 下载源">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <lucide:LucideIcon Kind="SquareActivity"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="测试连接" />
+                  </StackPanel>
+                </arc:Button>
+              </StackPanel>
             </Grid>
 
             <arc:SegmentedControl x:Name="ModeSelector"
@@ -239,82 +257,99 @@
               </arc:SegmentedOption>
             </arc:SegmentedControl>
 
-            <Border x:Name="AutoProxyPanel"
-                    MinHeight="68"
-                    Padding="13,10"
-                    Background="{DynamicResource SurfaceSubtleBrush}"
-                    BorderBrush="{DynamicResource AccentBrush}"
-                    BorderThickness="3,0,0,0">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
-                <StackPanel Spacing="3" VerticalAlignment="Center">
-                  <TextBlock Classes="label" Text="检测结果" />
-                  <TextBlock x:Name="DetectedProxyValue"
-                             Classes="mono"
-                             FontWeight="SemiBold"
-                             Text="正在读取系统代理"
-                             TextTrimming="CharacterEllipsis" />
-                  <TextBlock x:Name="DetectedProxySource" Classes="muted" Text="当前平台" />
-                </StackPanel>
-                <arc:Button x:Name="AutoTestButton"
-                            Grid.Column="1"
-                            Variant="Secondary"
-                            Size="Small"
-                            Click="OnTestProxyClick"
-                            AutomationProperties.Name="测试自动检测到的代理">
-                  <StackPanel Orientation="Horizontal" Spacing="7">
-                    <lucide:LucideIcon Kind="SquareActivity"
-                                       AutomationProperties.AccessibilityView="Raw" />
-                    <TextBlock Text="测试连接" />
+            <Grid ColumnDefinitions="1.05*,0.95*" ColumnSpacing="12">
+              <Grid>
+                <Border x:Name="AutoProxyPanel"
+                        MinHeight="68"
+                        Padding="13,10"
+                        Background="{DynamicResource SurfaceSubtleBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="3,0,0,0">
+                  <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Classes="label" Text="检测结果" />
+                    <TextBlock x:Name="DetectedProxyValue"
+                               Classes="mono"
+                               FontWeight="SemiBold"
+                               Text="正在读取系统代理"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="DetectedProxySource" Classes="muted" Text="当前平台" />
                   </StackPanel>
-                </arc:Button>
+                </Border>
+
+                <Grid x:Name="ManualProxyPanel"
+                      IsVisible="False">
+                  <arc:Input x:Name="ManualProxyTextBox"
+                             Label="HTTP 代理地址"
+                             Size="Small"
+                             Placeholder="http://127.0.0.1:7890"
+                             FontFamily="Cascadia Mono, Consolas, monospace"
+                             TextChanged="OnManualProxyTextChanged"
+                             AutomationProperties.Name="HTTP 代理地址"
+                             AutomationProperties.AutomationId="proxy.address" />
+                </Grid>
+
+                <Border x:Name="DirectProxyPanel"
+                        IsVisible="False"
+                        MinHeight="62"
+                        Padding="13,10"
+                        Background="{DynamicResource WarningSubtleBrush}"
+                        BorderBrush="{DynamicResource WarningBrush}"
+                        BorderThickness="3,0,0,0">
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <lucide:LucideIcon Kind="CircleAlert"
+                                       Foreground="{DynamicResource WarningBrush}"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                    <StackPanel Spacing="2">
+                      <TextBlock FontSize="{StaticResource FontSizeSm}"
+                                 FontWeight="SemiBold"
+                                 Text="不注入代理环境变量" />
+                      <TextBlock Classes="muted" Text="Hub 将按自身网络配置连接。" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
               </Grid>
-            </Border>
 
-            <Grid x:Name="ManualProxyPanel"
-                  IsVisible="False"
-                  ColumnDefinitions="*,Auto"
-                  ColumnSpacing="12">
-              <arc:Input x:Name="ManualProxyTextBox"
-                         Label="HTTP 代理地址"
-                         Size="Small"
-                         Placeholder="http://127.0.0.1:7890"
-                         FontFamily="Cascadia Mono, Consolas, monospace"
-                         TextChanged="OnManualProxyTextChanged"
-                         AutomationProperties.Name="HTTP 代理地址"
-                         AutomationProperties.AutomationId="proxy.address" />
-              <arc:Button Grid.Column="1"
-                          Variant="Secondary"
-                          Size="Small"
-                          VerticalAlignment="Bottom"
-                          Click="OnTestProxyClick"
-                          AutomationProperties.Name="测试手动代理">
-                <StackPanel Orientation="Horizontal" Spacing="7">
-                  <lucide:LucideIcon Kind="SquareActivity"
+              <Border x:Name="DownloadPreflightCard"
+                      Grid.Column="1"
+                      Padding="13,10"
+                      Background="{DynamicResource SurfaceSubtleBrush}"
+                      BorderBrush="{DynamicResource BorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="{StaticResource RadiusMd}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <lucide:LucideIcon x:Name="DownloadPreflightIcon"
+                                     Kind="ShieldCheck"
+                                     Foreground="{DynamicResource TextMutedBrush}"
+                                     VerticalAlignment="Center"
                                      AutomationProperties.AccessibilityView="Raw" />
-                  <TextBlock Text="测试连接" />
-                </StackPanel>
-              </arc:Button>
+                  <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock FontSize="{StaticResource FontSizeSm}"
+                                 FontWeight="SemiBold"
+                                 Text="Unity 下载源预检"
+                                 VerticalAlignment="Center" />
+                      <arc:Badge x:Name="DownloadPreflightBadge"
+                                 Tone="Info"
+                                 Size="Small"
+                                 Content="未检查" />
+                    </StackPanel>
+                    <TextBlock x:Name="DownloadPreflightValue"
+                               Classes="muted"
+                               Text="点击“测试连接”检查 Unity 国际下载源"
+                               AutomationProperties.LiveSetting="Polite"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="DownloadPreflightDetail"
+                               Classes="muted"
+                               Text="失败通常与代理出口 IP 有关；请更换节点后再次测试。"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="DownloadPreflightGuidance"
+                               Classes="muted"
+                               IsVisible="False"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Border>
             </Grid>
-
-            <Border x:Name="DirectProxyPanel"
-                    IsVisible="False"
-                    MinHeight="62"
-                    Padding="13,10"
-                    Background="{DynamicResource WarningSubtleBrush}"
-                    BorderBrush="{DynamicResource WarningBrush}"
-                    BorderThickness="3,0,0,0">
-              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <lucide:LucideIcon Kind="CircleAlert"
-                                   Foreground="{DynamicResource WarningBrush}"
-                                   AutomationProperties.AccessibilityView="Raw" />
-                <StackPanel Spacing="2">
-                  <TextBlock FontSize="{StaticResource FontSizeSm}"
-                             FontWeight="SemiBold"
-                             Text="不注入代理环境变量" />
-                  <TextBlock Classes="muted" Text="Hub 将按自身网络配置连接。" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
           </StackPanel>
 
           <Border Classes="divider" Margin="0,24" />
