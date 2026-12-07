@@ -8,6 +8,8 @@ namespace HubRoute.Services;
 public sealed class HubLauncher(UnityHubLocator locator)
 {
     private static readonly TimeSpan HubShutdownTimeout = TimeSpan.FromSeconds(8);
+    private const string WindowsAppExecutionAlias = "unityhub.exe";
+    private const string WindowsAppsDirectory = "WindowsApps";
 
     /// <summary>
     /// Proxy variables applied to the Hub process tree. Hub 3.x reads the HTTP(S)_PROXY pair, while
@@ -41,9 +43,10 @@ public sealed class HubLauncher(UnityHubLocator locator)
         CancellationToken cancellationToken = default)
     {
         var validatedPath = locator.ValidatePath(hubPath);
+        var launchTarget = ResolveLaunchTarget(validatedPath);
         var stoppedProcessCount = await StopRunningInstancesAsync(validatedPath, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var startInfo = BuildStartInfo(validatedPath, proxyUri);
+        var startInfo = BuildStartInfo(launchTarget, proxyUri);
         using var process = Process.Start(startInfo)
                             ?? throw new InvalidOperationException("无法创建 Unity Hub 进程。");
         return new LaunchResult(
@@ -60,7 +63,7 @@ public sealed class HubLauncher(UnityHubLocator locator)
             FileName = hubPath,
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = Path.GetDirectoryName(hubPath) ?? Environment.CurrentDirectory
+            WorkingDirectory = GetLaunchWorkingDirectory(hubPath)
         };
 
         foreach (var key in ProxyBypassEnvironmentVariables)
@@ -85,6 +88,125 @@ public sealed class HubLauncher(UnityHubLocator locator)
         }
 
         return startInfo;
+    }
+
+    /// <summary>
+    /// Replaces an MSIX package executable with its Windows app execution alias. WindowsApps is
+    /// protected by design and direct CreateProcess calls against package binaries fail with access
+    /// denied; the alias performs the supported package activation and still inherits child
+    /// environment variables.
+    /// </summary>
+    internal static string ResolveLaunchTarget(string hubPath)
+    {
+        if (!OperatingSystem.IsWindows()
+            || !IsWindowsAppsPath(hubPath)
+            || IsWindowsAppExecutionAliasPath(hubPath))
+        {
+            return hubPath;
+        }
+
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var alias = ResolveWindowsLaunchTarget(hubPath, localAppData);
+        if (alias is not null)
+        {
+            return alias;
+        }
+
+        throw new InvalidOperationException(
+            "检测到 Unity Hub 4.x 的 MSIX 安装，但未找到 Windows 应用执行别名 unityhub.exe。"
+            + "请先从开始菜单启动一次 Unity Hub，或在“设置 > 应用 > 高级应用设置 > 应用执行别名”中启用 Unity Hub 后重试。");
+    }
+
+    /// <summary>
+    /// Resolves the stable package-specific alias first, then the regular PATH alias. The stable
+    /// alias is unaffected by the per-user app execution alias toggle.
+    /// </summary>
+    internal static string? ResolveWindowsLaunchTarget(string hubPath, string localAppData)
+    {
+        if (!IsWindowsAppsPath(hubPath) || IsWindowsAppExecutionAliasPath(hubPath))
+        {
+            return hubPath;
+        }
+
+        var packageFamilyName = GetWindowsPackageFamilyName(hubPath);
+        if (string.IsNullOrWhiteSpace(packageFamilyName) || string.IsNullOrWhiteSpace(localAppData))
+        {
+            return null;
+        }
+
+        var windowsApps = Path.Combine(localAppData, "Microsoft", WindowsAppsDirectory);
+        var stableAlias = Path.Combine(windowsApps, packageFamilyName, WindowsAppExecutionAlias);
+        if (File.Exists(stableAlias))
+        {
+            return stableAlias;
+        }
+
+        var pathAlias = Path.Combine(windowsApps, WindowsAppExecutionAlias);
+        return File.Exists(pathAlias) ? pathAlias : null;
+    }
+
+    /// <summary>Derives the package family name from a full MSIX package directory name.</summary>
+    internal static string? GetWindowsPackageFamilyName(string packagedExecutablePath)
+    {
+        var segments = Path.GetFullPath(packagedExecutablePath)
+            .Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        var windowsAppsIndex = Array.FindIndex(
+            segments,
+            segment => segment.Equals(WindowsAppsDirectory, StringComparison.OrdinalIgnoreCase));
+        if (windowsAppsIndex < 0 || windowsAppsIndex + 1 >= segments.Length)
+        {
+            return null;
+        }
+
+        var packageFullName = segments[windowsAppsIndex + 1];
+        var firstSeparator = packageFullName.IndexOf('_');
+        var lastSeparator = packageFullName.LastIndexOf('_');
+        if (firstSeparator <= 0 || lastSeparator <= firstSeparator || lastSeparator == packageFullName.Length - 1)
+        {
+            return null;
+        }
+
+        return string.Concat(
+            packageFullName.AsSpan(0, firstSeparator),
+            "_",
+            packageFullName.AsSpan(lastSeparator + 1));
+    }
+
+    /// <summary>Recognizes the per-user execution alias files that Windows exposes for MSIX apps.</summary>
+    internal static bool IsWindowsAppExecutionAliasPath(string path)
+    {
+        var fileName = path
+            .Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault();
+        return fileName?.Equals(
+            WindowsAppExecutionAlias,
+            StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    /// <summary>
+    /// MSIX executables live under the protected WindowsApps directory. Passing that directory as
+    /// the child process working directory makes CreateProcess fail with access denied, so use the
+    /// user temp directory while keeping normal installs in their own executable directory.
+    /// </summary>
+    internal static string GetLaunchWorkingDirectory(string hubPath)
+    {
+        var executableDirectory = Path.GetDirectoryName(hubPath);
+        if (string.IsNullOrWhiteSpace(executableDirectory))
+        {
+            return Path.GetTempPath();
+        }
+
+        return IsWindowsAppsPath(executableDirectory)
+            ? Path.GetTempPath()
+            : executableDirectory;
+    }
+
+    /// <summary>Detects the protected Windows package directory across drive letters and path separators.</summary>
+    internal static bool IsWindowsAppsPath(string path)
+    {
+        return Path.GetFullPath(path)
+            .Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => segment.Equals("WindowsApps", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Counts running Unity Editor processes without changing or terminating them.</summary>

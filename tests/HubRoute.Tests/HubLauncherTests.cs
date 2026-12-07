@@ -4,6 +4,8 @@ namespace HubRoute.Tests;
 
 public sealed class HubLauncherTests
 {
+    private const string WindowsAppsDirectory = "WindowsApps";
+
     /// <summary>Sets upper and lower case proxy variables for cross-platform child processes.</summary>
     [Fact]
     public void BuildStartInfo_WithProxy_SetsProcessScopedVariables()
@@ -71,6 +73,169 @@ public sealed class HubLauncherTests
         {
             Environment.SetEnvironmentVariable(key, previous);
         }
+    }
+
+    /// <summary>Uses an accessible working directory for executables inside the protected MSIX package store.</summary>
+    [Fact]
+    public void BuildStartInfo_PackagedHub_UsesWritableWorkingDirectory()
+    {
+        var packageRoot = Path.Combine(
+            Path.GetTempPath(),
+            "WindowsApps",
+            "UnityTechnologies.UnityHub_4.0.2.65535_x64__2vrhnee42bhxm");
+        var packagedHub = Path.Combine(packageRoot, "app", "Unity Hub.exe");
+
+        var result = HubLauncher.BuildStartInfo(packagedHub, null);
+
+        Assert.Equal(Path.GetTempPath(), result.WorkingDirectory);
+        Assert.NotEqual(Path.GetDirectoryName(packagedHub), result.WorkingDirectory);
+    }
+
+    /// <summary>Keeps the executable directory as the working directory for regular Hub installs.</summary>
+    [Fact]
+    public void BuildStartInfo_RegularHub_UsesExecutableDirectory()
+    {
+        var installDirectory = Path.Combine(Path.GetTempPath(), "Unity Hub");
+        var hubPath = Path.Combine(installDirectory, "Unity Hub.exe");
+
+        var result = HubLauncher.BuildStartInfo(hubPath, null);
+
+        Assert.Equal(installDirectory, result.WorkingDirectory);
+    }
+
+    /// <summary>Derives the package family name used by the stable MSIX execution alias directory.</summary>
+    [Fact]
+    public void GetWindowsPackageFamilyName_PackagesPath_ReturnsFamilyName()
+    {
+        const string hubPath =
+            @"C:\Program Files\WindowsApps\UnityTechnologies.UnityHub_4.0.2.65535_x64__2vrhnee42bhxm\app\Unity Hub.exe";
+
+        var result = HubLauncher.GetWindowsPackageFamilyName(hubPath);
+
+        Assert.Equal("UnityTechnologies.UnityHub_2vrhnee42bhxm", result);
+    }
+
+    /// <summary>Prefers the package-specific alias that remains available when the PATH alias is disabled.</summary>
+    [Fact]
+    public void ResolveWindowsLaunchTarget_PackagedHub_PrefersStableAlias()
+    {
+        var directory = Directory.CreateTempSubdirectory("hubroute-alias");
+        try
+        {
+            var packageRoot = Path.Combine(
+                directory.FullName,
+                WindowsAppsDirectory,
+                "UnityTechnologies.UnityHub_4.0.2.65535_x64__2vrhnee42bhxm");
+            var packagedHub = Path.Combine(packageRoot, "app", "Unity Hub.exe");
+            var localAppData = Path.Combine(directory.FullName, "LocalAppData");
+            var stableAlias = Path.Combine(
+                localAppData,
+                "Microsoft",
+                WindowsAppsDirectory,
+                "UnityTechnologies.UnityHub_2vrhnee42bhxm",
+                "unityhub.exe");
+            var pathAlias = Path.Combine(
+                localAppData,
+                "Microsoft",
+                WindowsAppsDirectory,
+                "unityhub.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(stableAlias)!);
+            File.WriteAllText(stableAlias, string.Empty);
+            Directory.CreateDirectory(Path.GetDirectoryName(pathAlias)!);
+            File.WriteAllText(pathAlias, string.Empty);
+
+            var result = HubLauncher.ResolveWindowsLaunchTarget(packagedHub, localAppData);
+
+            Assert.Equal(stableAlias, result);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    /// <summary>Falls back to the regular PATH alias for package layouts without a stable alias directory.</summary>
+    [Fact]
+    public void ResolveWindowsLaunchTarget_PackagedHub_FallsBackToPathAlias()
+    {
+        var directory = Directory.CreateTempSubdirectory("hubroute-alias-fallback");
+        try
+        {
+            var packageRoot = Path.Combine(
+                directory.FullName,
+                WindowsAppsDirectory,
+                "UnityTechnologies.UnityHub_4.0.2.65535_x64__2vrhnee42bhxm");
+            var packagedHub = Path.Combine(packageRoot, "app", "Unity Hub.exe");
+            var localAppData = Path.Combine(directory.FullName, "LocalAppData");
+            var pathAlias = Path.Combine(
+                localAppData,
+                "Microsoft",
+                WindowsAppsDirectory,
+                "unityhub.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(pathAlias)!);
+            File.WriteAllText(pathAlias, string.Empty);
+
+            var result = HubLauncher.ResolveWindowsLaunchTarget(packagedHub, localAppData);
+
+            Assert.Equal(pathAlias, result);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    /// <summary>Leaves regular installations and execution aliases unchanged.</summary>
+    [Theory]
+    [InlineData(@"C:\Program Files\Unity Hub\Unity Hub.exe")]
+    [InlineData(@"C:\Users\example\AppData\Local\Microsoft\WindowsApps\unityhub.exe")]
+    [InlineData(@"C:\Users\example\AppData\Local\Microsoft\WindowsApps\UnityTechnologies.UnityHub_2vrhnee42bhxm\unityhub.exe")]
+    public void ResolveWindowsLaunchTarget_NonPackageExecutable_ReturnsOriginalPath(string hubPath)
+    {
+        var result = HubLauncher.ResolveWindowsLaunchTarget(
+            hubPath,
+            @"C:\Users\example\AppData\Local");
+
+        Assert.Equal(hubPath, result);
+    }
+
+    /// <summary>Returns null instead of attempting to start a protected package binary directly.</summary>
+    [Fact]
+    public void ResolveWindowsLaunchTarget_PackagedHubWithoutAlias_ReturnsNull()
+    {
+        const string hubPath =
+            @"C:\Program Files\WindowsApps\UnityTechnologies.UnityHub_4.0.2.65535_x64__2vrhnee42bhxm\app\Unity Hub.exe";
+
+        var result = HubLauncher.ResolveWindowsLaunchTarget(
+            hubPath,
+            @"C:\Users\example\AppData\Local");
+
+        Assert.Null(result);
+    }
+
+    /// <summary>Recognizes both slash styles in package paths used by Windows metadata.</summary>
+    [Theory]
+    [InlineData(@"C:\Program Files\WindowsApps\UnityTechnologies.UnityHub_4.0.2_x64__2vrhnee42bhxm\app", true)]
+    [InlineData(@"C:/Program Files/WindowsApps/UnityTechnologies.UnityHub_4.0.2_x64__2vrhnee42bhxm/app", true)]
+    [InlineData(@"C:\Program Files\Unity Hub", false)]
+    [InlineData(@"C:\Users\example\WindowsAppsBackup\Unity Hub", false)]
+    public void IsWindowsAppsPath_WindowsPackagePaths_ReturnExpectedResult(
+        string path,
+        bool expected)
+    {
+        Assert.Equal(expected, HubLauncher.IsWindowsAppsPath(path));
+    }
+
+    /// <summary>Recognizes both the stable package alias and the regular PATH alias.</summary>
+    [Theory]
+    [InlineData("unityhub.exe", true)]
+    [InlineData("UnityHub.EXE", true)]
+    [InlineData("Unity Hub.exe", false)]
+    public void IsWindowsAppExecutionAliasPath_KnownNames_ReturnExpectedResult(
+        string fileName,
+        bool expected)
+    {
+        Assert.Equal(expected, HubLauncher.IsWindowsAppExecutionAliasPath(fileName));
     }
 
     /// <summary>Recognizes Hub executables and Electron helpers without matching Unity Editor processes.</summary>
